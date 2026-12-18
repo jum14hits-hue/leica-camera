@@ -51,6 +51,14 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 #one{text-align:center}
 #one img,#one video{max-width:100%;max-height:70dvh}
 #one div{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #fff4}
+#looks button,#cats button{white-space:nowrap}
+#cats{padding-bottom:0}
+#cats button{padding:5px 12px;font-size:12px;background:none}
+#cats button.on{background:var(--panel)}
+#nameDlg{width:min(320px,90vw);height:fit-content;margin:auto;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+#nameDlg input[type=text]{width:100%;margin:8px 0 14px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);user-select:text}
+#nameDlg div{display:flex;gap:8px;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -73,6 +81,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
     <div id="msg"><p id="msgText"></p><button id="retry">Thử lại</button></div>
   </div>
   <div id="panel"></div>
+  <div class="row" id="cats"></div>
   <div class="row" id="looks"></div>
   <div class="row" id="modes">
     <button data-mode="photo" class="on">Ảnh</button><button data-mode="video">Video</button>
@@ -89,6 +98,11 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
   <header><strong>Thư viện</strong><button id="close">Đóng</button></header>
   <div id="one"></div><div id="items"></div>
 </dialog>
+<input type="file" id="lutFile" accept=".cube,.txt" multiple hidden>
+<dialog id="nameDlg"><strong>Lưu thiết lập hiện tại</strong>
+  <input type="text" id="nameIn" maxlength="30" placeholder="Tên preset" autocomplete="off">
+  <div><button type="button" id="nameCancel">Huỷ</button><button type="button" id="nameOk" class="on">Lưu</button></div>
+</dialog>
 <video id="cam" playsinline muted autoplay hidden></video>
 <script>
 'use strict';
@@ -97,41 +111,181 @@ const view=$('view'),cam=$('cam');
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('kn.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('kn.'+k,JSON.stringify(v))}catch{}}};
 
 // saturation, contrast, warmth, fade, vignette, grain
-const LOOKS={
- 'Tự nhiên':[1,1,0,0,.12,0],
- 'Cổ điển':[.88,1.08,.07,.04,.32,.03],
- 'Rực':[1.3,1.12,.02,0,.2,0],
- 'Trầm lạnh':[.75,1.1,-.07,.03,.28,.02],
- 'Phai':[.8,.88,.04,.1,.18,.04],
- 'Đơn sắc':[0,1.08,0,0,.28,.04],
- 'Đơn sắc gắt':[0,1.42,0,0,.45,.08]
-};
+// cat, sat, con, warm, fade, vig, grain, màu bóng tối, màu vùng sáng, độ đậm tông tách
+const DEF='Vàng ấm';
+const LOOKS={};
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const def=(cat,rows)=>rows.forEach(([name,sat,con,warm,fade,vig,grain,sh,hi,k])=>{LOOKS[name]={cat,sat,con,warm,fade,vig,grain,sh:hx(sh),hi:hx(hi),k,css:`linear-gradient(135deg,${sh},${hi})`}});
+
+def('Phim',[['Gốc',1,1,0,0,0,0,'#808080','#808080',0],
+['Vàng ấm',1.12,1.05,.06,.03,.2,.04,'#2a3b5a','#ffd9a0',.4],
+['Chân dung mềm',.95,.95,.04,.05,.12,.03,'#3a4a5a','#ffe0c8',.3],
+['Ngoại cảnh rực',1.35,1.12,.02,0,.15,.02,'#203050','#ffd8b0',.3],
+['Lá xanh',1.1,1.05,-.02,.04,.22,.05,'#1d3a45','#e8ffd0',.4],
+['Nắng chiều',1.1,1.08,.1,.02,.2,.04,'#40305a','#ffc880',.45],
+['Đèn đêm',1.05,1.1,-.08,.04,.28,.06,'#0f3a5a','#ff8a70',.7],
+['Ngày xanh',1,1.05,-.04,.03,.15,.03,'#1a3a5a','#e0f0ff',.4],
+['Kỷ niệm',.9,1,.05,.08,.25,.05,'#3a3040','#ffe8c0',.4],
+['Bão hoà sâu',1.45,1.15,0,0,.18,.03,'#102040','#ffe0a0',.3],
+['Hạt thô',1,1.1,.02,.03,.2,.12,'#2a3040','#f0e0c8',.3],
+['Phim Nhật',.88,.95,-.03,.07,.12,.03,'#2c4a52','#fff0e0',.4],
+['Phim Hàn',.92,.92,.01,.1,.08,.02,'#44505a','#fff4ea',.3],
+['Phim Âu',.85,1.12,-.02,.05,.2,.04,'#2a3a3a','#f0e8d8',.35],
+['Hộp phim cũ',.8,1.1,.05,.1,.3,.08,'#3a2a2a','#e8d8b0',.5],
+['Mùa hè',1.2,1.05,.08,.02,.1,.03,'#1a4a6a','#ffe890',.4],
+['Mùa thu',1.1,1.1,.1,.04,.22,.04,'#4a2a1a','#ffc070',.5]]);
+def('Đơn sắc',[
+['Trắng đen',0,1.1,0,0,.15,.02,'#000000','#ffffff',0],
+['Tương phản cao',0,1.4,0,0,.35,.05,'#000000','#ffffff',0],
+['Phai nhẹ',0,.88,0,.1,.18,.03,'#000000','#ffffff',0],
+['Sepia',0,1.05,0,.05,.3,.04,'#3a2410','#ffe2b0',1],
+['Xanh lam',0,1.05,0,.04,.25,.03,'#0a2a5a','#d0e8ff',1],
+['Selen',0,1.1,0,.03,.28,.04,'#2a1a3a','#f0e0e8',.7],
+['Tối góc đậm',0,1.15,0,0,.6,.05,'#000000','#ffffff',0],
+['Báo chí',0,1.3,0,0,.2,.12,'#000000','#ffffff',0],
+['Trắng đen mềm',0,.92,0,.06,.12,.02,'#000000','#ffffff',0],
+['Noir',0,1.5,0,0,.5,.07,'#000000','#ffffff',0],
+['Đen trắng hạt thô',0,1.15,0,.02,.25,.16,'#000000','#ffffff',0],
+['Bạc',0,1,0,.08,.15,.03,'#101830','#f8f8ff',.4]]);
+def('Điện ảnh',[
+['Cam xanh',1.1,1.15,.02,.03,.28,.03,'#0a4a5a','#ff9a50',.75],
+['Xanh thép',.85,1.15,-.06,.04,.3,.03,'#103050','#c0d8f0',.6],
+['Sa mạc',1,1.12,.1,.05,.25,.04,'#4a2a10','#ffd890',.55],
+['Sương mù',.75,.9,-.02,.14,.2,.03,'#405060','#e8eef0',.35],
+['Hành động',1.05,1.25,0,.01,.3,.04,'#0a2840','#ffb060',.5],
+['Lãng mạn',1,.98,.05,.08,.22,.03,'#5a2a4a','#ffd0c0',.5],
+['Kinh dị',.6,1.3,-.05,.05,.5,.06,'#062a24','#a8c8b8',.6],
+['Viễn tưởng',1,1.2,-.1,.02,.3,.02,'#001a50','#60d8ff',.7],
+['Miền Tây',1,1.1,.12,.06,.35,.05,'#4a2a0a','#ffc860',.6],
+['Tài liệu',.85,1.05,0,.04,.1,.04,'#2a3040','#f0ead8',.2],
+['Trinh thám',.6,1.25,-.03,.04,.4,.05,'#102838','#d8c8a8',.55],
+['Đêm xanh',.9,1.15,-.1,.03,.35,.04,'#001040','#80b0ff',.7],
+['Hoàng hôn',1.15,1.1,.12,.03,.28,.03,'#3a1a5a','#ff9040',.7],
+['Rừng sâu',.95,1.1,-.02,.04,.35,.04,'#0a3a2a','#c8e0a0',.6],
+['Bạc hà',.9,1.02,-.04,.06,.15,.02,'#1a4a44','#e0fff0',.45],
+['Đỏ thẫm',1,1.2,.04,.03,.35,.04,'#4a0a1a','#ffb0a0',.65]]);
+def('Cổ điển',[
+['Ảnh xưa',.8,1.05,.08,.1,.32,.05,'#3a2a20','#f0d8a8',.55],
+['Polaroid',1,.92,.03,.12,.25,.04,'#2a4a5a','#fff0d0',.5],
+['Chụp lấy liền',.95,.95,.05,.1,.2,.03,'#3a4a5a','#ffe0c0',.45],
+['Thập niên 70',1.1,1,.12,.08,.28,.05,'#4a3a1a','#ffd070',.6],
+['Thập niên 80',1.2,1.05,-.02,.05,.2,.04,'#4a1a5a','#80e8ff',.6],
+['Thập niên 90',1.05,1.05,.02,.04,.18,.06,'#1a3a2a','#ffe8c8',.4],
+['Hộp bánh',.85,.98,.08,.14,.25,.05,'#3a3020','#f8e8c0',.45],
+['Nhật ký',.7,.95,.06,.14,.3,.06,'#3a3a30','#f0e8d0',.4],
+['Tem thư',.75,1.1,.04,.1,.4,.08,'#3a2a1a','#e8d0a0',.5],
+['Bưu thiếp',.9,1,.06,.1,.18,.03,'#2a4a50','#ffe8d0',.4],
+['Phai vàng',.8,.95,.1,.16,.22,.04,'#3a3a10','#fff0b0',.5],
+['Phai xanh',.8,.95,-.08,.16,.22,.04,'#103a4a','#e0f8ff',.5],
+['Máy cũ',.9,1.1,.02,.06,.5,.1,'#2a2a2a','#f0e0c0',.35],
+['Album',.88,1.02,.05,.09,.2,.05,'#383048','#fcecd0',.4]]);
+def('Rực rỡ',[
+['Rực',1.3,1.12,.02,0,.2,0,'#10204a','#fff0c0',.2],
+['Pop',1.55,1.15,0,0,.1,.02,'#0a1a5a','#fff4a0',.2],
+['Nhiệt đới',1.4,1.08,.04,0,.12,.02,'#003a4a','#ffe870',.35],
+['Neon',1.5,1.2,-.04,0,.25,.02,'#2a0a6a','#40f0ff',.6],
+['Kẹo',1.45,.95,.02,.03,.08,.02,'#6a1a5a','#fff080',.4],
+['Mùa xuân',1.3,1,-.01,.04,.1,.02,'#1a4a3a','#f8ffb0',.4],
+['Cầu vồng',1.6,1.1,0,0,.1,.02,'#2a1a6a','#ffe060',.5],
+['HDR giả',1.35,1.3,0,.02,.3,.03,'#102040','#fff0d8',.3],
+['Phố màu',1.4,1.15,.03,0,.18,.04,'#1a2a4a','#ffd080',.35],
+['Biển xanh',1.3,1.08,-.06,0,.15,.02,'#003a6a','#e0fcff',.5]]);
+def('Trầm',[
+['Trầm lạnh',.75,1.1,-.07,.03,.28,.02,'#0a2a40','#d0e0f0',.4],
+['Trầm ấm',.78,1.08,.07,.04,.28,.03,'#3a2010','#f8dcb0',.4],
+['Bão',.6,1.2,-.05,.04,.4,.03,'#10202a','#c8d0d8',.4],
+['Đá',.5,1.15,0,.04,.25,.03,'#202830','#d8dce0',.3],
+['Khói',.65,.95,.01,.1,.22,.03,'#303038','#e8e4e0',.3],
+['Mưa',.7,1.05,-.06,.08,.3,.03,'#18303a','#d0e0e8',.45],
+['Đêm',.75,1.2,-.04,.02,.45,.04,'#080a20','#a0b0d0',.5],
+['Thép',.55,1.2,-.05,.02,.3,.03,'#102030','#d0dce8',.45],
+['Cà phê',.7,1.08,.08,.06,.32,.04,'#2a1608','#ecd0a8',.55],
+['Xám',.35,1.05,0,.06,.2,.03,'#202020','#e8e8e8',.2]]);
+def('Pastel',[
+['Kẹo bông',.85,.88,.01,.16,.05,.02,'#a070c0','#ffd8f0',.5],
+['Sữa',.75,.85,.02,.18,.05,.02,'#8090a0','#fff8f0',.3],
+['Đào',.9,.88,.04,.15,.06,.02,'#c07070','#ffe0d0',.5],
+['Bạc hà nhạt',.85,.88,-.03,.16,.05,.02,'#60a090','#e8fff4',.5],
+['Oải hương',.85,.88,-.02,.16,.06,.02,'#8060b0','#f4e8ff',.5],
+['Chanh',.9,.9,.03,.15,.05,.02,'#a0a040','#fffcc8',.5],
+['Mây',.7,.85,-.03,.18,.04,.02,'#7090b0','#f8fcff',.4],
+['Hồng phấn',.85,.88,.03,.16,.06,.02,'#b06080','#ffe8ee',.55]]);
+def('Sáng tạo',[
+['Xanh cam',.2,1.2,0,0,.25,.03,'#0a3a8a','#ff9a30',1.1],
+['Tím vàng',.2,1.2,0,0,.25,.03,'#3a0a8a','#ffe040',1.1],
+['Lục hồng',.2,1.15,0,0,.25,.03,'#0a5a3a','#ff80b0',1.1],
+['Xanh đỏ',.2,1.2,0,0,.25,.03,'#0a2a7a','#ff3a3a',1.1],
+['Cyber',.8,1.25,-.05,0,.3,.03,'#2a0a6a','#00ffd0',.9],
+['Synth',.8,1.2,0,0,.28,.02,'#4a0a6a','#ff4090',.9],
+['Vaporwave',.9,1,-.02,.06,.15,.02,'#6a2a9a','#40e8ff',.8],
+['Ma',.3,1.15,-.04,.08,.4,.05,'#102a2a','#c0f0e0',.8],
+['Cháy',1.1,1.3,.15,0,.4,.05,'#3a0a00','#ffb030',.9],
+['Băng',.5,1.05,-.12,.06,.25,.02,'#0a3a7a','#f0ffff',.8],
+['Lửa',1.2,1.25,.15,0,.35,.04,'#4a0000','#ffc040',.9],
+['Rừng ma',.6,1.15,-.05,.05,.4,.05,'#003020','#a0ff80',.8],
+['Đỏ đen',.3,1.4,0,0,.45,.05,'#100000','#ff5040',.9],
+['Lục nhạt',.8,.95,-.03,.1,.12,.03,'#305a30','#f0ffd0',.55]]);
+const NEUTRAL={sat:1,con:1,warm:0,fade:0,vig:0,grain:0,sh:[.5,.5,.5],hi:[.5,.5,.5],k:0};
 const RATIOS={'3:2':3/2,'4:3':4/3,'1:1':1,'16:9':16/9,'65:24':65/24};
 const SLIDERS=[['ev','Bù sáng',-2,2,.1],['con','Tương phản',-.5,.5,.05],['temp','Nhiệt màu',-.15,.15,.01],['grain','Hạt phim',0,.2,.01],['vig','Tối góc',-.3,.6,.05]];
-const S={look:store.get('look','Cổ điển'),ratio:store.get('ratio','3:2'),timer:0,zoom:1,mode:'photo',facing:'environment',stamp:store.get('stamp',false),adj:store.get('adj',{ev:0,con:0,temp:0,grain:0,vig:0})};
-if(!LOOKS[S.look])S.look='Cổ điển'; if(!RATIOS[S.ratio])S.ratio='3:2';
+const S={look:store.get('look',DEF),ratio:store.get('ratio','3:2'),timer:0,lutId:null,lutMix:store.get('lutMix',1),zoom:1,mode:'photo',facing:'environment',stamp:store.get('stamp',false),adj:store.get('adj',{ev:0,con:0,temp:0,grain:0,vig:0})};
+if(!LOOKS[S.look])S.look=DEF; if(!RATIOS[S.ratio])S.ratio='3:2';
+const luts=[];
+const lookName=()=>{const l=S.lutId&&luts.find(x=>x.id===S.lutId);return l?l.name:S.look};
 
 /* ---------- WebGL: cùng một shader cho xem trước, ảnh và video ---------- */
 const gl=view.getContext('webgl',{antialias:false});
-let U={};
+let U={},lutTex,lutOn=null;
 function initGL(){
   const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
   const p=gl.createProgram();
   gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec2 crop;uniform float mir;varying vec2 uv,q;void main(){q=p;uv=vec2(.5+p.x*mir*.5*crop.x,.5-p.y*.5*crop.y);gl_Position=vec4(p,0.,1.);}'));
-  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D t;uniform float sat,con,warm,fade,vig,grain,ev,seed;varying vec2 uv,q;
-  void main(){vec3 c=texture2D(t,uv).rgb*pow(2.,ev);
-  float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,sat);
-  c=(c-.5)*con+.5;c+=vec3(warm,warm*.25,-warm);c=c*(1.-fade)+fade;
-  c*=1.-vig*smoothstep(.35,1.35,length(q));
-  float n=fract(sin(dot(gl_FragCoord.xy+seed,vec2(12.9898,78.233)))*43758.5453);
-  c+=(n-.5)*grain;gl_FragColor=vec4(clamp(c,0.,1.),1.);}`));
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,`
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
+  precision mediump float;
+  #endif
+  uniform sampler2D t,lutTex;
+  uniform float sat,con,warm,fade,vig,grain,ev,seed,k,useLut,lutN,lutMix,lutMin,lutScale;
+  uniform vec3 sh,hi;
+  varying vec2 uv,q;
+  vec3 lut(vec3 c){
+    c=clamp((c-lutMin)*lutScale,0.,1.);
+    float b=c.b*(lutN-1.);float b0=floor(b);float b1=min(b0+1.,lutN-1.);float f=b-b0;
+    float w=lutN*lutN;float y=(c.g*(lutN-1.)+.5)/lutN;
+    vec3 a=texture2D(lutTex,vec2((b0*lutN+c.r*(lutN-1.)+.5)/w,y)).rgb;
+    vec3 d=texture2D(lutTex,vec2((b1*lutN+c.r*(lutN-1.)+.5)/w,y)).rgb;
+    return mix(a,d,f);
+  }
+  void main(){
+    vec3 c=texture2D(t,uv).rgb*pow(2.,ev);
+    if(useLut>.5){c=clamp(c,0.,1.);c=mix(c,lut(c),lutMix);}
+    float l0=dot(c,vec3(.299,.587,.114));
+    c=mix(vec3(l0),c,sat);
+    c=(c-.5)*con+.5;
+    c+=vec3(warm,warm*.25,-warm);
+    vec3 tn=mix(sh,hi,smoothstep(.1,.9,l0));
+    c+=(tn-dot(tn,vec3(.299,.587,.114)))*k;
+    c=c*(1.-fade)+fade;
+    c*=1.-vig*smoothstep(.35,1.35,length(q));
+    float n=fract(sin(dot(gl_FragCoord.xy+seed,vec2(12.9898,78.233)))*43758.5453);
+    c+=(n-.5)*grain;
+    gl_FragColor=vec4(clamp(c,0.,1.),1.);
+  }`));
   gl.linkProgram(p);gl.useProgram(p);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   const a=gl.getAttribLocation(p,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   for(const [k,v] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[v]);
-  for(const n of ['crop','mir','sat','con','warm','fade','vig','grain','ev','seed'])U[n]=gl.getUniformLocation(p,n);
+  for(const n of ['t','lutTex','crop','mir','sat','con','warm','fade','vig','grain','ev','seed','k','sh','hi','useLut','lutN','lutMix','lutMin','lutScale'])U[n]=gl.getUniformLocation(p,n);
+  gl.uniform1i(U.t,0);gl.uniform1i(U.lutTex,1);
+  gl.activeTexture(gl.TEXTURE1);lutTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,lutTex);
+  for(const [k,v] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[v]);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(3));
+  gl.activeTexture(gl.TEXTURE0);lutOn=null;
 }
 
 // Khung đầu ra: cắt theo tỉ lệ (tự xoay theo camera dọc/ngang) và zoom số
@@ -143,13 +297,22 @@ function geometry(maxSide){
   const k=Math.min(1,maxSide/Math.max(w,h));
   return {w:Math.round(w*k/2)*2,h:Math.round(h*k/2)*2,cx:w/vw,cy:h/vh};
 }
+function uploadLut(l){
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,lutTex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,l.size*l.size,l.size,0,gl.RGB,gl.UNSIGNED_BYTE,l.data);
+  gl.activeTexture(gl.TEXTURE0);lutOn=l.id;
+}
 function draw(g){
   if(view.width!==g.w||view.height!==g.h){view.width=g.w;view.height=g.h;fit()}
   gl.viewport(0,0,g.w,g.h);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,cam);
-  const [sat,con,warm,fade,vig,grain]=LOOKS[S.look],A=S.adj;
+  const A=S.adj,lut=S.lutId?luts.find(x=>x.id===S.lutId):null,L=lut?NEUTRAL:(LOOKS[S.look]||LOOKS[DEF]);
+  if(lut&&lutOn!==lut.id)uploadLut(lut);
   gl.uniform2f(U.crop,g.cx,g.cy);gl.uniform1f(U.mir,S.facing==='user'?-1:1);
-  const v={sat,con:con+A.con,warm:warm+A.temp,fade,vig:vig+A.vig,grain:grain+A.grain,ev:A.ev,seed:Math.random()*100};
+  gl.uniform1f(U.useLut,lut?1:0);
+  if(lut){gl.uniform1f(U.lutN,lut.size);gl.uniform1f(U.lutMix,S.lutMix);gl.uniform1f(U.lutMin,lut.dmin);gl.uniform1f(U.lutScale,1/(lut.dmax-lut.dmin))}
+  gl.uniform3fv(U.sh,L.sh);gl.uniform3fv(U.hi,L.hi);
+  const v={sat:L.sat,con:L.con+A.con,warm:L.warm+A.temp,fade:L.fade,vig:L.vig+A.vig,grain:L.grain+A.grain,ev:A.ev,seed:Math.random()*100,k:L.k};
   for(const k in v)gl.uniform1f(U[k],v[k]);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }
@@ -193,13 +356,13 @@ function loop(t){
   draw(geometry(recorder?1920:1280));
   if(t-lastInfo>400){lastInfo=t;const g=geometry(1e5);
     const time=recorder?' · ● '+new Date(Date.now()-recStart).toISOString().slice(14,19):'';
-    $('info').textContent=`${g.w}×${g.h} · ${S.look} · ${S.adj.ev>0?'+':''}${S.adj.ev.toFixed(1)} EV${time}`}
+    $('info').textContent=`${g.w}×${g.h} · ${lookName()} · ${S.adj.ev>0?'+':''}${S.adj.ev.toFixed(1)} EV${time}`}
 }
 
 /* ---------- Lưu trữ (IndexedDB, dự phòng bằng bộ nhớ tạm) ---------- */
 let db=null,mem=[];
-const dbReady=new Promise(res=>{try{const r=indexedDB.open('kinhngam',1);r.onupgradeneeded=()=>r.result.createObjectStore('shots',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch{res()}});
-const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction('shots',mode),r=fn(t.objectStore('shots'));t.oncomplete=()=>res(r.result);t.onerror=t.onabort=()=>rej(t.error)});
+const dbReady=new Promise(res=>{try{const r=indexedDB.open('kinhngam',2);r.onupgradeneeded=()=>{for(const n of ['shots','luts'])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:'id'})};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch{res()}});
+const tx=(mode,fn,st='shots')=>new Promise((res,rej)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));t.oncomplete=()=>res(r.result);t.onerror=t.onabort=()=>rej(t.error)});
 async function allShots(){await dbReady;const a=db?await tx('readonly',s=>s.getAll()):[];return a.concat(mem).sort((x,y)=>y.id-x.id)}
 const extOf=t=>t.includes('mp4')?'mp4':t.includes('webm')?'webm':'jpg';
 async function exportNative(item){
@@ -242,7 +405,7 @@ async function takePhoto(){
   x.fillStyle='#f4f1ea';x.fillRect(0,0,c.width,c.height);x.drawImage(view,pad,pad);
   if(pad){x.fillStyle='#222';x.textBaseline='middle';x.font=`600 ${pad}px system-ui`;
     const y=c.height-foot/2;x.fillText('KÍNH NGẮM',pad,y);
-    x.textAlign='right';x.font=`${pad*.7}px system-ui`;x.fillText(S.look+'  '+new Date().toLocaleDateString('vi-VN'),c.width-pad,y)}
+    x.textAlign='right';x.font=`${pad*.7}px system-ui`;x.fillText(lookName()+'  '+new Date().toLocaleDateString('vi-VN'),c.width-pad,y)}
   $('flash').animate([{opacity:.8},{opacity:0}],220);navigator.vibrate?.(30);
   await save(await toBlob(c));
 }
@@ -305,14 +468,141 @@ function showOne(s){
 }
 
 /* ---------- Giao diện ---------- */
-for(const name in LOOKS){const b=btn(name,()=>{S.look=name;store.set('look',name);[...$('looks').children].forEach(c=>c.classList.toggle('on',c===b))});b.classList.toggle('on',name===S.look);$('looks').append(b)}
+const CATS=[...new Set(Object.values(LOOKS).map(l=>l.cat))].concat(['LUT','Của tôi']);
+let cat=store.get('cat','Phim'),presets=store.get('presets',[]),activePreset=null;
+if(!CATS.includes(cat))cat='Phim';
+const curKey=()=>S.lutId?'lut:'+S.lutId:'look:'+S.look;
+function refreshOn(){for(const b of $('looks').children)if(b.dataset.key)b.classList.toggle('on',b.dataset.key===curKey())}
+function keyBtn(key,label,css,fn){
+  const b=btn('',fn),d=document.createElement('span');d.className='dot';d.style.background=css;
+  b.append(d,label);b.dataset.key=key;return b;
+}
+function selectLook(n){S.look=n;S.lutId=null;activePreset=null;store.set('look',n);store.set('lutId',null);updateLutRow();refreshOn()}
+function selectLut(id){S.lutId=id;activePreset=null;store.set('lutId',id);updateLutRow();refreshOn()}
+function renderLooks(){
+  $('cats').replaceChildren(...CATS.map(c=>{const b=btn(c,()=>{cat=c;store.set('cat',c);renderLooks()});b.classList.toggle('on',c===cat);return b}));
+  const out=[];
+  if(cat==='LUT'){
+    out.push(btn('＋ Nhập LUT (.cube)',()=>$('lutFile').click()));
+    for(const l of luts)out.push(keyBtn('lut:'+l.id,l.name,'linear-gradient(135deg,#f55,#5c5,#55f)',()=>selectLut(l.id)));
+    if(S.lutId&&luts.some(l=>l.id===S.lutId))out.push(btn('Xoá LUT này',delLut));
+  }else if(cat==='Của tôi'){
+    out.push(btn('＋ Lưu thiết lập hiện tại',openName));
+    for(const p of presets){const b=btn(p.name,()=>applyPreset(p));b.classList.toggle('on',p.name===activePreset);out.push(b)}
+    if(activePreset)out.push(btn('Xoá preset này',delPreset));
+  }else for(const [n,L] of Object.entries(LOOKS))if(L.cat===cat)out.push(keyBtn('look:'+n,n,L.css,()=>selectLook(n)));
+  $('looks').replaceChildren(...out);refreshOn();
+  $('looks').querySelector('.on')?.scrollIntoView({inline:'center',block:'nearest'});
+}
+renderLooks();
+
+/* ---------- LUT .cube ---------- */
+function parseCube(text,fallback){
+  let n3=0,n1=0,dmin=0,dmax=1,title='';const vals=[];
+  for(const raw of text.split(/\r?\n/)){
+    const ln=raw.trim();if(!ln||ln[0]==='#')continue;
+    const c=ln.charCodeAt(0);
+    if((c>=65&&c<=90)||(c>=97&&c<=122)){
+      const [kw,...r]=ln.split(/\s+/);
+      if(kw==='LUT_3D_SIZE')n3=+r[0];else if(kw==='LUT_1D_SIZE')n1=+r[0];
+      else if(kw==='DOMAIN_MIN')dmin=+r[0];else if(kw==='DOMAIN_MAX')dmax=+r[0];
+      else if(kw==='TITLE')title=ln.slice(5).trim().replace(/^"|"$/g,'');
+      continue;
+    }
+    const p=ln.split(/\s+/);if(p.length>=3)vals.push(+p[0],+p[1],+p[2]);
+  }
+  let N0=n3||n1;
+  if(!Number.isInteger(N0)||N0<2||N0>(n3?65:4096))throw Error('Không đọc được kích thước LUT.');
+  if(!(dmax>dmin))throw Error('Khoảng DOMAIN của LUT không hợp lệ.');
+  if(vals.length!==N0*(n3?N0*N0:1)*3)throw Error('Số dòng dữ liệu của LUT không khớp với kích thước khai báo.');
+  let cube=vals;
+  if(!n3){ // LUT 1D → bảng 3D 33 điểm
+    const M=33,at=(ch,x)=>{const f=x*(n1-1),i=Math.min(Math.floor(f),n1-2),t=f-i;return vals[i*3+ch]*(1-t)+vals[(i+1)*3+ch]*t};
+    cube=new Array(M*M*M*3);
+    for(let b=0;b<M;b++)for(let g=0;g<M;g++)for(let r=0;r<M;r++){const o=(r+g*M+b*M*M)*3;cube[o]=at(0,r/(M-1));cube[o+1]=at(1,g/(M-1));cube[o+2]=at(2,b/(M-1))}
+    N0=M;
+  }
+  let step=1;
+  if(N0*N0>gl.getParameter(gl.MAX_TEXTURE_SIZE)){if((N0-1)%2)throw Error('LUT quá lớn cho thiết bị này.');step=2}
+  const N=(N0-1)/step+1,data=new Uint8Array(N*N*N*3);
+  for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){
+    const src=((r*step)+(g*step)*N0+(b*step)*N0*N0)*3,dst=(g*N*N+b*N+r)*3;
+    for(let ch=0;ch<3;ch++){const v=cube[src+ch];if(!Number.isFinite(v))throw Error('LUT có giá trị không hợp lệ.');data[dst+ch]=Math.round(Math.min(1,Math.max(0,v))*255)}
+  }
+  return {id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:(title||fallback||'LUT').slice(0,30),size:N,dmin,dmax,data};
+}
+async function saveLut(l){
+  await dbReady;
+  try{if(!db)throw 0;await tx('readwrite',s=>s.put(l),'luts')}
+  catch{alert('Không lưu được LUT vào máy, LUT chỉ dùng được đến khi đóng trang.')}
+}
+$('lutFile').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';let last=null;
+  for(const f of files){
+    try{
+      if(f.size>30e6)throw Error('File quá lớn (tối đa 30 MB).');
+      const l=parseCube(await f.text(),f.name.replace(/\.[^.]+$/,''));
+      await saveLut(l);luts.push(l);last=l;
+    }catch(err){alert(f.name+': '+err.message)}
+  }
+  if(last){cat='LUT';store.set('cat',cat);selectLut(last.id);renderLooks()}
+};
+async function delLut(){
+  const l=luts.find(x=>x.id===S.lutId);if(!l||!confirm('Xoá LUT "'+l.name+'"?'))return;
+  luts.splice(luts.indexOf(l),1);S.lutId=null;store.set('lutId',null);updateLutRow();
+  try{await dbReady;if(db)await tx('readwrite',s=>s.delete(l.id),'luts')}catch{}
+  renderLooks();
+}
+(async()=>{
+  await dbReady;if(!db)return;
+  try{luts.push(...(await tx('readonly',s=>s.getAll(),'luts')).sort((a,b)=>a.name.localeCompare(b.name)))}catch{}
+  const sel=store.get('lutId',null);
+  if(sel&&luts.some(l=>l.id===sel)){S.lutId=sel;cat='LUT'}
+  updateLutRow();renderLooks();
+})();
+
+/* ---------- Preset của tôi ---------- */
+function openName(){$('nameDlg').returnValue='';$('nameIn').value='';$('nameDlg').showModal();$('nameIn').focus()}
+$('nameIn').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('nameDlg').close('ok')}};
+$('nameCancel').onclick=()=>$('nameDlg').close('cancel');
+$('nameOk').onclick=()=>$('nameDlg').close('ok');
+$('nameDlg').onclose=()=>{
+  if($('nameDlg').returnValue!=='ok')return;
+  const name=$('nameIn').value.trim().slice(0,30);if(!name)return;
+  const p={name,look:S.look,lutId:S.lutId,lutMix:S.lutMix,adj:{...S.adj}};
+  const i=presets.findIndex(x=>x.name===name);
+  if(i>=0)presets[i]=p;else if(presets.length>=50){alert('Tối đa 50 preset.');return}else presets.push(p);
+  store.set('presets',presets);activePreset=name;renderLooks();
+};
+function applyPreset(p){
+  let lutId=p.lutId;
+  if(lutId&&!luts.some(l=>l.id===lutId)){alert('LUT của preset này đã bị xoá, dùng màu nền thay thế.');lutId=null}
+  S.look=LOOKS[p.look]?p.look:DEF;S.lutId=lutId;S.lutMix=p.lutMix??1;S.adj={ev:0,con:0,temp:0,grain:0,vig:0,...p.adj};
+  store.set('look',S.look);store.set('lutId',S.lutId);store.set('lutMix',S.lutMix);store.set('adj',S.adj);
+  setSliders();updateLutRow();activePreset=p.name;renderLooks();
+}
+function delPreset(){
+  if(!confirm('Xoá preset "'+activePreset+'"?'))return;
+  presets=presets.filter(x=>x.name!==activePreset);store.set('presets',presets);activePreset=null;renderLooks();
+}
+const SL={};
 for(const [key,label,min,max,step] of SLIDERS){
   const l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output');
   Object.assign(i,{type:'range',min,max,step});i.value=S.adj[key];o.value=S.adj[key];
   i.oninput=()=>{S.adj[key]=+i.value;o.value=i.value;store.set('adj',S.adj)};
-  l.append(label,i,o);$('panel').append(l);
+  l.append(label,i,o);$('panel').append(l);SL[key]=[i,o];
 }
-$('panel').append(btn('Đặt lại',()=>$('panel').querySelectorAll('input').forEach(i=>{i.value=0;i.oninput()})));
+const lutRow=document.createElement('label'),lutIn=document.createElement('input'),lutOut=document.createElement('output');
+Object.assign(lutIn,{type:'range',min:0,max:1,step:.05,value:S.lutMix});lutOut.value=S.lutMix;
+lutIn.oninput=()=>{S.lutMix=+lutIn.value;lutOut.value=lutIn.value;store.set('lutMix',S.lutMix)};
+lutRow.append('Cường độ LUT',lutIn,lutOut);$('panel').append(lutRow);
+function updateLutRow(){lutRow.style.display=S.lutId?'':'none'}
+updateLutRow();
+function setSliders(){
+  for(const k in SL){SL[k][0].value=S.adj[k];SL[k][1].value=S.adj[k]}
+  lutIn.value=S.lutMix;lutOut.value=S.lutMix;
+}
+$('panel').append(btn('Đặt lại',()=>Object.values(SL).forEach(([i])=>{i.value=0;i.oninput()})));
 $('adj').onclick=()=>$('adj').classList.toggle('on',$('panel').classList.toggle('open'));
 $('ratio').textContent=S.ratio;
 $('ratio').onclick=()=>{const k=Object.keys(RATIOS);S.ratio=k[(k.indexOf(S.ratio)+1)%k.length];$('ratio').textContent=S.ratio;store.set('ratio',S.ratio)};
@@ -347,7 +637,7 @@ $('stage').onclick=e=>{
     f.animate([{opacity:1},{opacity:1},{opacity:0}],900);
   }
 };
-addEventListener('keydown',e=>{if(e.code==='Space'&&!$('gallery').open&&e.target.tagName!=='BUTTON'){e.preventDefault();shutter()}});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!$('gallery').open&&!['BUTTON','INPUT'].includes(e.target.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();shutter()}});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){cancelCountdown();recorder?.stop();opening++;stream?.getTracks().forEach(t=>t.stop());track=null}
   else openCamera();

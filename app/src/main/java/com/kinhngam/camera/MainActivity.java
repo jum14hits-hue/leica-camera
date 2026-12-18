@@ -2,7 +2,9 @@ package com.kinhngam.camera;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -11,6 +13,7 @@ import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -31,9 +34,11 @@ public class MainActivity extends Activity {
     // Origin HTTPS ảo: getUserMedia chỉ chạy trong secure context
     private static final String HOST = "appassets.androidplatform.net";
     private static final int REQ = 1;
+    private static final int FILE = 2;
 
     private WebView web;
     private PermissionRequest pending;
+    private ValueCallback<Uri[]> chooser;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -86,6 +91,24 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> handle(request));
             }
 
+            // Chọn file LUT (.cube): WebView mặc định không mở trình chọn file
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (chooser != null) chooser.onReceiveValue(null);
+                chooser = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Chọn file LUT (.cube)"), FILE);
+                } catch (Exception e) {
+                    chooser = null;
+                    cb.onReceiveValue(null);
+                }
+                return true;
+            }
+
             @Override
             public void onPermissionRequestCanceled(PermissionRequest request) {
                 if (pending == request) pending = null;
@@ -135,6 +158,25 @@ public class MainActivity extends Activity {
             answer(pending);
             pending = null;
         }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != FILE || chooser == null) return;
+        Uri[] out = null;
+        if (result == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                out = new Uri[clip.getItemCount()];
+                for (int i = 0; i < out.length; i++) out[i] = clip.getItemAt(i).getUri();
+            } else if (data.getData() != null) {
+                out = new Uri[]{data.getData()};
+            }
+        }
+        chooser.onReceiveValue(out);
+        chooser = null;
     }
 
     @Override

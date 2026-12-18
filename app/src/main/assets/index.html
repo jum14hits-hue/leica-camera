@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0e0e0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kính Ngắm</title>
+<style>
+:root{--bg:#0e0e0f;--panel:#1a1a1c;--line:#333336;--ink:#ece8df;--dim:#8d897f;--acc:#e0a43a}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif;user-select:none}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;transition:transform .12s,background .2s}
+button:active{transform:scale(.94)}
+button.on{border-color:var(--acc);color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.row{display:flex;gap:8px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:8px 12px;flex:none}
+.row>*{flex:none}
+.row::before,.row::after{content:"";margin:auto}
+#stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none}
+#frame{position:relative;line-height:0}
+canvas#view{display:block;border-radius:4px;background:#000}
+#grid,#level,#flash,#count,#focus{position:absolute;pointer-events:none}
+#grid{inset:0;display:none;background:linear-gradient(90deg,transparent 33.2%,#fff6 33.33%,transparent 33.5%,transparent 66.5%,#fff6 66.66%,transparent 66.8%),linear-gradient(transparent 33.2%,#fff6 33.33%,transparent 33.5%,transparent 66.5%,#fff6 66.66%,transparent 66.8%)}
+#level{left:30%;right:30%;top:50%;height:2px;background:#fffa;display:none}
+#level.ok{background:var(--acc)}
+#flash{inset:0;background:#fff;opacity:0}
+#count{inset:0;display:flex;align-items:center;justify-content:center;font:200 96px/1 system-ui;text-shadow:0 2px 12px #000}
+#focus{width:64px;height:64px;border:1.5px solid var(--acc);opacity:0;transform:translate(-50%,-50%)}
+#info{position:absolute;left:8px;bottom:8px;font:11px/1.3 system-ui,sans-serif;background:#0009;padding:3px 7px;border-radius:4px;pointer-events:none}
+#panel{display:none;padding:4px 20px;flex:none}
+#panel.open{display:block}
+#panel label{display:grid;grid-template-columns:90px 1fr 40px;gap:10px;align-items:center;font-size:12px;color:var(--dim);padding:3px 0}
+#panel input{width:100%;accent-color:var(--acc)}
+output{text-align:right;font-family:ui-monospace,monospace}
+#bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:8px 20px 14px;flex:none}
+#thumb{width:54px;height:54px;border-radius:10px;padding:0;overflow:hidden;font-size:11px}
+#thumb img{width:100%;height:100%;object-fit:cover}
+#shutter{width:74px;height:74px;border-radius:50%;background:var(--ink);border:4px solid var(--bg);box-shadow:0 0 0 2px var(--dim)}
+#shutter.video{background:#c9452f}
+#shutter.rec{border-radius:22px;transform:scale(.85)}
+#flip{justify-self:end}
+#msg{position:absolute;inset:0;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:28px;background:var(--bg)}
+dialog{width:100%;height:100%;max-width:none;max-height:none;background:var(--bg);color:var(--ink);border:0;padding:12px;overflow:auto}
+dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+#items{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+#items button{border-radius:6px;padding:0;aspect-ratio:1;overflow:hidden}
+#items img,#items video{width:100%;height:100%;object-fit:cover}
+#one{text-align:center}
+#one img,#one video{max-width:100%;max-height:70dvh}
+#one div{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="row" id="top">
+    <button id="ratio">3:2</button>
+    <button id="timer">Hẹn giờ: tắt</button>
+    <button id="gridBtn">Lưới</button>
+    <button id="levelBtn">Cân bằng</button>
+    <button id="torch" hidden>Đèn</button>
+    <button id="stamp">Khung ảnh</button>
+    <button id="adj">Chỉnh</button>
+  </div>
+  <div id="stage">
+    <div id="frame">
+      <canvas id="view"></canvas>
+      <div id="grid"></div><div id="level"></div><div id="focus"></div>
+      <div id="count"></div><div id="flash"></div><div id="info"></div>
+    </div>
+    <div id="msg"><p id="msgText"></p><button id="retry">Thử lại</button></div>
+  </div>
+  <div id="panel"></div>
+  <div class="row" id="looks"></div>
+  <div class="row" id="modes">
+    <button data-mode="photo" class="on">Ảnh</button><button data-mode="video">Video</button>
+    <span style="width:12px"></span>
+    <button data-zoom="1" class="on">1×</button><button data-zoom="1.5">1.5×</button><button data-zoom="2">2×</button><button data-zoom="3">3×</button>
+  </div>
+  <div id="bar">
+    <button id="thumb" aria-label="Thư viện">Thư viện</button>
+    <button id="shutter" aria-label="Chụp"></button>
+    <button id="flip">Đổi cam</button>
+  </div>
+</div>
+<dialog id="gallery">
+  <header><strong>Thư viện</strong><button id="close">Đóng</button></header>
+  <div id="one"></div><div id="items"></div>
+</dialog>
+<video id="cam" playsinline muted autoplay hidden></video>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const view=$('view'),cam=$('cam');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('kn.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('kn.'+k,JSON.stringify(v))}catch{}}};
+
+// saturation, contrast, warmth, fade, vignette, grain
+const LOOKS={
+ 'Tự nhiên':[1,1,0,0,.12,0],
+ 'Cổ điển':[.88,1.08,.07,.04,.32,.03],
+ 'Rực':[1.3,1.12,.02,0,.2,0],
+ 'Trầm lạnh':[.75,1.1,-.07,.03,.28,.02],
+ 'Phai':[.8,.88,.04,.1,.18,.04],
+ 'Đơn sắc':[0,1.08,0,0,.28,.04],
+ 'Đơn sắc gắt':[0,1.42,0,0,.45,.08]
+};
+const RATIOS={'3:2':3/2,'4:3':4/3,'1:1':1,'16:9':16/9,'65:24':65/24};
+const SLIDERS=[['ev','Bù sáng',-2,2,.1],['con','Tương phản',-.5,.5,.05],['temp','Nhiệt màu',-.15,.15,.01],['grain','Hạt phim',0,.2,.01],['vig','Tối góc',-.3,.6,.05]];
+const S={look:store.get('look','Cổ điển'),ratio:store.get('ratio','3:2'),timer:0,zoom:1,mode:'photo',facing:'environment',stamp:store.get('stamp',false),adj:store.get('adj',{ev:0,con:0,temp:0,grain:0,vig:0})};
+if(!LOOKS[S.look])S.look='Cổ điển'; if(!RATIOS[S.ratio])S.ratio='3:2';
+
+/* ---------- WebGL: cùng một shader cho xem trước, ảnh và video ---------- */
+const gl=view.getContext('webgl',{antialias:false});
+let U={};
+function initGL(){
+  const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
+  const p=gl.createProgram();
+  gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec2 crop;uniform float mir;varying vec2 uv,q;void main(){q=p;uv=vec2(.5+p.x*mir*.5*crop.x,.5-p.y*.5*crop.y);gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D t;uniform float sat,con,warm,fade,vig,grain,ev,seed;varying vec2 uv,q;
+  void main(){vec3 c=texture2D(t,uv).rgb*pow(2.,ev);
+  float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,sat);
+  c=(c-.5)*con+.5;c+=vec3(warm,warm*.25,-warm);c=c*(1.-fade)+fade;
+  c*=1.-vig*smoothstep(.35,1.35,length(q));
+  float n=fract(sin(dot(gl_FragCoord.xy+seed,vec2(12.9898,78.233)))*43758.5453);
+  c+=(n-.5)*grain;gl_FragColor=vec4(clamp(c,0.,1.),1.);}`));
+  gl.linkProgram(p);gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const a=gl.getAttribLocation(p,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  for(const [k,v] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[v]);
+  for(const n of ['crop','mir','sat','con','warm','fade','vig','grain','ev','seed'])U[n]=gl.getUniformLocation(p,n);
+}
+
+// Khung đầu ra: cắt theo tỉ lệ (tự xoay theo camera dọc/ngang) và zoom số
+function geometry(maxSide){
+  const vw=cam.videoWidth,vh=cam.videoHeight;
+  let r=RATIOS[S.ratio]; if(vh>vw)r=1/r;
+  let w=vw,h=vw/r; if(h>vh){h=vh;w=vh*r}
+  const z=hwZoom?1:S.zoom;w/=z;h/=z;
+  const k=Math.min(1,maxSide/Math.max(w,h));
+  return {w:Math.round(w*k/2)*2,h:Math.round(h*k/2)*2,cx:w/vw,cy:h/vh};
+}
+function draw(g){
+  if(view.width!==g.w||view.height!==g.h){view.width=g.w;view.height=g.h;fit()}
+  gl.viewport(0,0,g.w,g.h);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,cam);
+  const [sat,con,warm,fade,vig,grain]=LOOKS[S.look],A=S.adj;
+  gl.uniform2f(U.crop,g.cx,g.cy);gl.uniform1f(U.mir,S.facing==='user'?-1:1);
+  const v={sat,con:con+A.con,warm:warm+A.temp,fade,vig:vig+A.vig,grain:grain+A.grain,ev:A.ev,seed:Math.random()*100};
+  for(const k in v)gl.uniform1f(U[k],v[k]);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+function fit(){
+  const st=$('stage'),k=Math.min((st.clientWidth-12)/view.width,(st.clientHeight-4)/view.height);
+  view.style.width=view.width*k+'px';view.style.height=view.height*k+'px';
+}
+new ResizeObserver(fit).observe($('stage'));
+
+/* ---------- Camera ---------- */
+let stream=null,track=null,hwZoom=false,torchOn=false,opening=0,recorder=null,busy=false;
+async function openCamera(){
+  const id=++opening;
+  stream?.getTracks().forEach(t=>t.stop());stream=track=null;torchOn=false;$('torch').classList.remove('on');
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw {name:'Insecure'};
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing,width:{ideal:3840},height:{ideal:2160}},audio:false});
+    if(id!==opening){s.getTracks().forEach(t=>t.stop());return}
+    stream=s;track=s.getVideoTracks()[0];cam.srcObject=s;await cam.play();
+    const caps=track.getCapabilities?.()??{};
+    $('torch').hidden=!caps.torch;
+    hwZoom=!!caps.zoom&&caps.zoom.min<=1&&caps.zoom.max>=3;
+    setZoom(S.zoom);
+    $('msg').style.display='none';
+  }catch(e){
+    if(id!==opening)return;
+    const why={NotAllowedError:'Bạn chưa cấp quyền camera. Hãy cho phép trong cài đặt trình duyệt rồi thử lại.',NotFoundError:'Không tìm thấy camera trên thiết bị này.',NotReadableError:'Camera đang được ứng dụng khác sử dụng.',Insecure:'Camera chỉ chạy qua HTTPS hoặc localhost.'};
+    $('msgText').textContent=why[e.name]??'Không mở được camera ('+e.name+').';
+    $('msg').style.display='flex';
+  }
+}
+function setZoom(z){
+  S.zoom=z;
+  if(hwZoom)track.applyConstraints({advanced:[{zoom:z}]}).catch(()=>{hwZoom=false});
+  document.querySelectorAll('[data-zoom]').forEach(b=>b.classList.toggle('on',+b.dataset.zoom===z));
+}
+let lastInfo=0;
+function loop(t){
+  requestAnimationFrame(loop);
+  if(!track||cam.readyState<2||busy||$('gallery').open)return;
+  draw(geometry(recorder?1920:1280));
+  if(t-lastInfo>400){lastInfo=t;const g=geometry(1e5);
+    const time=recorder?' · ● '+new Date(Date.now()-recStart).toISOString().slice(14,19):'';
+    $('info').textContent=`${g.w}×${g.h} · ${S.look} · ${S.adj.ev>0?'+':''}${S.adj.ev.toFixed(1)} EV${time}`}
+}
+
+/* ---------- Lưu trữ (IndexedDB, dự phòng bằng bộ nhớ tạm) ---------- */
+let db=null,mem=[];
+const dbReady=new Promise(res=>{try{const r=indexedDB.open('kinhngam',1);r.onupgradeneeded=()=>r.result.createObjectStore('shots',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch{res()}});
+const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction('shots',mode),r=fn(t.objectStore('shots'));t.oncomplete=()=>res(r.result);t.onerror=t.onabort=()=>rej(t.error)});
+async function allShots(){await dbReady;const a=db?await tx('readonly',s=>s.getAll()):[];return a.concat(mem).sort((x,y)=>y.id-x.id)}
+const extOf=t=>t.includes('mp4')?'mp4':t.includes('webm')?'webm':'jpg';
+async function exportNative(item){
+  const N=window.Android;
+  const id=N.begin(`kinhngam-${item.id}.${extOf(item.blob.type)}`,item.blob.type);
+  if(!id){alert('Không lưu được vào thư viện điện thoại.');return}
+  let ok=true;
+  try{
+    for(let i=0;ok&&i<item.blob.size;i+=393216){
+      const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(item.blob.slice(i,i+393216))});
+      ok=N.chunk(id,data);
+    }
+  }catch{ok=false}
+  if(!N.end(id,ok))alert('Không lưu được vào thư viện điện thoại.');
+}
+async function save(blob){
+  await dbReady;const item={id:Date.now(),blob};
+  try{if(!db)throw 0;await tx('readwrite',s=>s.put(item))}
+  catch{mem.push(item);alert('Không lưu được vào máy. Hãy tải ảnh về trước khi đóng trang.')}
+  if(window.Android)await exportNative(item);
+  refreshThumb();
+}
+async function remove(id){mem=mem.filter(x=>x.id!==id);if(db)await tx('readwrite',s=>s.delete(id));refreshThumb()}
+let thumbURL;
+async function refreshThumb(){
+  const s=(await allShots()).find(x=>x.blob.type.startsWith('image'));
+  URL.revokeObjectURL(thumbURL);
+  if(!s){$('thumb').textContent='Thư viện';return}
+  const img=new Image();img.src=thumbURL=URL.createObjectURL(s.blob);img.alt='Ảnh mới nhất';$('thumb').replaceChildren(img);
+}
+
+/* ---------- Chụp ---------- */
+const toBlob=c=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(Error('toBlob')),'image/jpeg',.93));
+async function takePhoto(){
+  draw(geometry(Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE))));
+  // sao chép ngay trong cùng tác vụ, trước khi bộ đệm WebGL bị xoá
+  const pad=S.stamp?Math.round(Math.min(view.width,view.height)*.04):0,foot=pad*3;
+  const c=document.createElement('canvas');c.width=view.width+pad*2;c.height=view.height+(pad?pad+foot:0);
+  const x=c.getContext('2d');
+  x.fillStyle='#f4f1ea';x.fillRect(0,0,c.width,c.height);x.drawImage(view,pad,pad);
+  if(pad){x.fillStyle='#222';x.textBaseline='middle';x.font=`600 ${pad}px system-ui`;
+    const y=c.height-foot/2;x.fillText('KÍNH NGẮM',pad,y);
+    x.textAlign='right';x.font=`${pad*.7}px system-ui`;x.fillText(S.look+'  '+new Date().toLocaleDateString('vi-VN'),c.width-pad,y)}
+  $('flash').animate([{opacity:.8},{opacity:0}],220);navigator.vibrate?.(30);
+  await save(await toBlob(c));
+}
+let recStart=0,mic=null;
+async function toggleRecord(){
+  if(recorder){recorder.stop();return}
+  if(!window.MediaRecorder){alert('Trình duyệt này không hỗ trợ quay video.');return}
+  try{mic=await navigator.mediaDevices.getUserMedia({audio:true})}catch{mic=null}
+  draw(geometry(1920));
+  const out=view.captureStream(30);mic?.getAudioTracks().forEach(t=>out.addTrack(t));
+  const type=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const chunks=[];
+  recorder=new MediaRecorder(out,{mimeType:type,videoBitsPerSecond:8e6});
+  recorder.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  recorder.onstop=async()=>{recorder=null;out.getTracks().forEach(t=>t.stop());mic?.getTracks().forEach(t=>t.stop());lockUI(false);if(chunks.length)await save(new Blob(chunks,{type:type.split(';')[0]}))};
+  recorder.start(1000);recStart=Date.now();lockUI(true);
+}
+// Khi đang quay, không cho đổi thứ làm thay đổi kích thước khung
+function lockUI(on){
+  $('shutter').classList.toggle('rec',on);
+  for(const e of [$('ratio'),$('flip'),$('thumb'),...document.querySelectorAll('[data-mode]')])e.disabled=on;
+}
+let countdown=null;
+function cancelCountdown(){clearInterval(countdown);countdown=null;$('count').textContent=''}
+function shutter(){
+  if(!track||busy)return;
+  if(countdown){cancelCountdown();return}
+  const go=async()=>{
+    if(!track)return;
+    if(S.mode==='video'){toggleRecord();return}
+    busy=true;try{await takePhoto()}catch(e){alert('Chụp lỗi: '+e.message)}finally{busy=false}
+  };
+  if(!S.timer||recorder){go();return}
+  let n=S.timer;$('count').textContent=n;
+  countdown=setInterval(()=>{if(--n){$('count').textContent=n}else{cancelCountdown();go()}},1000);
+}
+
+/* ---------- Thư viện ---------- */
+let urls=[];
+const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
+function media(s,controls){
+  const video=s.blob.type.startsWith('video'),m=document.createElement(video?'video':'img');
+  m.src=url(s.blob);if(video){m.controls=controls;m.muted=!controls;m.playsInline=true;m.preload='metadata'}else m.alt='Ảnh đã chụp';
+  return m;
+}
+const btn=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b};
+async function showGrid(){
+  urls.forEach(URL.revokeObjectURL);urls=[];$('one').replaceChildren();
+  const all=await allShots();
+  $('items').replaceChildren(...(all.length?all.map(s=>{const b=btn('',()=>showOne(s));b.append(media(s,false));return b}):[Object.assign(document.createElement('p'),{textContent:'Chưa có ảnh nào.'})]));
+}
+function showOne(s){
+  const ext=extOf(s.blob.type);
+  const file=new File([s.blob],`kinhngam-${s.id}.${ext}`,{type:s.blob.type});
+  const bar=document.createElement('div');
+  bar.append(btn('← Quay lại',showGrid),btn(window.Android?'Lưu vào máy':'Tải về',()=>{if(window.Android){exportNative(s);return}const a=document.createElement('a');a.href=url(s.blob);a.download=file.name;a.click()}));
+  if(navigator.canShare?.({files:[file]}))bar.append(btn('Chia sẻ / Lưu vào máy',()=>navigator.share({files:[file]}).catch(()=>{})));
+  bar.append(btn('Xoá',async()=>{if(confirm('Xoá vĩnh viễn mục này?')){await remove(s.id);showGrid()}}));
+  $('items').replaceChildren();$('one').replaceChildren(media(s,true),bar);
+}
+
+/* ---------- Giao diện ---------- */
+for(const name in LOOKS){const b=btn(name,()=>{S.look=name;store.set('look',name);[...$('looks').children].forEach(c=>c.classList.toggle('on',c===b))});b.classList.toggle('on',name===S.look);$('looks').append(b)}
+for(const [key,label,min,max,step] of SLIDERS){
+  const l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output');
+  Object.assign(i,{type:'range',min,max,step});i.value=S.adj[key];o.value=S.adj[key];
+  i.oninput=()=>{S.adj[key]=+i.value;o.value=i.value;store.set('adj',S.adj)};
+  l.append(label,i,o);$('panel').append(l);
+}
+$('panel').append(btn('Đặt lại',()=>$('panel').querySelectorAll('input').forEach(i=>{i.value=0;i.oninput()})));
+$('adj').onclick=()=>$('adj').classList.toggle('on',$('panel').classList.toggle('open'));
+$('ratio').textContent=S.ratio;
+$('ratio').onclick=()=>{const k=Object.keys(RATIOS);S.ratio=k[(k.indexOf(S.ratio)+1)%k.length];$('ratio').textContent=S.ratio;store.set('ratio',S.ratio)};
+$('timer').onclick=()=>{cancelCountdown();S.timer={0:3,3:10,10:0}[S.timer];$('timer').textContent='Hẹn giờ: '+(S.timer?S.timer+'s':'tắt');$('timer').classList.toggle('on',!!S.timer)};
+$('gridBtn').onclick=()=>{const on=$('gridBtn').classList.toggle('on');$('grid').style.display=on?'block':'none'};
+$('stamp').classList.toggle('on',S.stamp);
+$('stamp').onclick=()=>{S.stamp=!S.stamp;store.set('stamp',S.stamp);$('stamp').classList.toggle('on',S.stamp)};
+function tilt(e){
+  if(e.gamma==null)return;
+  const a=screen.orientation?.angle??0;
+  let roll=a===90?e.beta:a===270?-e.beta:e.gamma;
+  $('level').style.transform=`rotate(${-roll}deg)`;$('level').classList.toggle('ok',Math.abs(roll)<1.5);
+}
+$('levelBtn').onclick=async()=>{
+  try{if(window.DeviceOrientationEvent?.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')return}catch{return}
+  const on=$('levelBtn').classList.toggle('on');$('level').style.display=on?'block':'none';
+  window[on?'addEventListener':'removeEventListener']('deviceorientation',tilt);
+};
+$('torch').onclick=()=>track?.applyConstraints({advanced:[{torch:!torchOn}]}).then(()=>{torchOn=!torchOn;$('torch').classList.toggle('on',torchOn)}).catch(()=>{});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{cancelCountdown();S.mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(c=>c.classList.toggle('on',c===b));$('shutter').classList.toggle('video',S.mode==='video')});
+document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.zoom));
+$('flip').onclick=()=>{cancelCountdown();S.facing=S.facing==='user'?'environment':'user';openCamera()};
+$('shutter').onclick=shutter;$('retry').onclick=openCamera;
+$('thumb').onclick=()=>{cancelCountdown();$('gallery').showModal();showGrid()};
+$('close').onclick=()=>$('gallery').close();
+$('gallery').onclose=()=>{$('items').replaceChildren();$('one').replaceChildren()};
+$('stage').onclick=e=>{
+  if(!track||e.target!==view)return;
+  const f=$('focus');f.style.left=e.offsetX+'px';f.style.top=e.offsetY+'px';
+  if(track.getCapabilities?.().focusMode?.includes('single-shot')){
+    track.applyConstraints({advanced:[{focusMode:'single-shot'}]}).catch(()=>{});
+    f.animate([{opacity:1},{opacity:1},{opacity:0}],900);
+  }
+};
+addEventListener('keydown',e=>{if(e.code==='Space'&&!$('gallery').open&&e.target.tagName!=='BUTTON'){e.preventDefault();shutter()}});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){cancelCountdown();recorder?.stop();opening++;stream?.getTracks().forEach(t=>t.stop());track=null}
+  else openCamera();
+});
+view.addEventListener('webglcontextlost',e=>e.preventDefault());
+view.addEventListener('webglcontextrestored',initGL);
+
+if(!gl){$('msgText').textContent='Trình duyệt không hỗ trợ WebGL.';$('msg').style.display='flex'}
+else{initGL();openCamera();requestAnimationFrame(loop);refreshThumb()}
+</script>
+</body>
+</html>

@@ -829,14 +829,14 @@ async function importPresetZip(file){
     if(!Array.isArray(incoming))incoming=[];
   }
   const lutDefs=Array.isArray(doc.luts)?doc.luts:[];
-  const importedLuts=[];
+  const importedLuts=[],lutIdMap=new Map();
   for(const raw of lutDefs){
     if(!raw||!raw.name||!raw.data||!raw.size)continue;
     const data=raw.data instanceof Array?new Uint8Array(raw.data):new Uint8Array(raw.data);
     if(!Number.isInteger(raw.size)||raw.size<2||raw.size>65||data.length!==raw.size**3*3)continue;
-    importedLuts.push({...raw,id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),data});
+    const id='l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    importedLuts.push({...raw,id,data});if(raw.id)lutIdMap.set(raw.id,id);
   }
-  const lutIdMap=new Map(lutDefs.map((l,i)=>[l.id,importedLuts[i]?.id]).filter(x=>x[1]));
   for(const [path,bytes] of entries){
     if(!/\.(cube|png|jpe?g)$/i.test(path))continue;
     try{

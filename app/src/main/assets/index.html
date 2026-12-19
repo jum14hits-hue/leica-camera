@@ -635,6 +635,8 @@ function renderLooks(){
     for(const l of luts)out.push(keyBtn('lut:'+l.id,l.name,'linear-gradient(135deg,#f55,#5c5,#55f)',()=>selectLut(l.id)));
     if(S.lutId&&luts.some(l=>l.id===S.lutId))out.push(btn('Xoá LUT này',delLut));
   }else if(cat==='Của tôi'){
+    out.push(btn('＋ Nhập gói preset (.zip)',()=>zipInput.click()));
+    out.push(btn('⇧ Xuất preset (.zip)',exportPresetZip));
     out.push(btn('＋ Lưu thiết lập hiện tại',openName));
     for(const p of presets){const b=btn(p.name,()=>applyPreset(p));b.classList.toggle('on',p.name===activePreset);out.push(b)}
     if(activePreset)out.push(btn('Xoá preset này',delPreset));
@@ -762,6 +764,110 @@ async function delLut(){
   if(sel&&luts.some(l=>l.id===sel)){S.lutId=sel;cat='LUT'}
   updateLutRow();updatePad();renderLooks();
 })();
+
+
+/* ---------- Gói preset ZIP ---------- */
+const zipInput=document.createElement('input');
+zipInput.type='file';zipInput.accept='.zip,application/zip';zipInput.hidden=true;document.body.append(zipInput);
+function zipU16(v){return v&65535}
+async function unzipEntries(file){
+  if(file.size>100e6)throw Error('Gói ZIP vượt quá 100 MB.');
+  const buf=await file.arrayBuffer(),dv=new DataView(buf),u32=o=>dv.getUint32(o,true),u16=o=>dv.getUint16(o,true);
+  let eocd=-1;
+  for(let p=Math.max(0,buf.byteLength-65557);p<=buf.byteLength-22;p++)if(u32(p)===0x06054b50)eocd=p;
+  if(eocd<0)throw Error('Không tìm thấy cấu trúc ZIP hợp lệ.');
+  const count=u16(eocd+10),central=u32(eocd+16);if(count>300)throw Error('ZIP có quá nhiều tệp (tối đa 300).');
+  const out=new Map();let p=central,total=0;
+  for(let n=0;n<count;n++){
+    if(u32(p)!==0x02014b50)throw Error('Danh sách ZIP bị lỗi.');
+    const method=u16(p+10),csize=u32(p+20),usize=u32(p+24),nl=u16(p+28),el=u16(p+30),cl=u16(p+32),off=u32(p+42);
+    const name=new TextDecoder().decode(new Uint8Array(buf,p+46,nl));p+=46+nl+el+cl;
+    if(!name||name.endsWith('/')||name.startsWith('/')||name.includes('../')||name.includes('..\\'))continue;
+    if(usize>30e6||(total+=usize)>80e6)throw Error('Dữ liệu giải nén vượt giới hạn an toàn.');
+    if(u32(off)!==0x04034b50)throw Error('Tệp ZIP không hợp lệ.');
+    const start=off+30+u16(off+26)+u16(off+28),compressed=new Uint8Array(buf,start,csize);
+    let data;
+    if(method===0)data=compressed.slice();
+    else if(method===8){
+      if(typeof DecompressionStream==='undefined')throw Error('Trình duyệt chưa hỗ trợ giải nén ZIP Deflate.');
+      const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      data=new Uint8Array(await new Response(stream).arrayBuffer());
+    }else throw Error('ZIP dùng kiểu nén không hỗ trợ ('+method+').');
+    if(data.length!==usize)throw Error('Kích thước tệp ZIP không khớp.');
+    out.set(name,data);
+  }
+  return out;
+}
+function zipCRC(data){
+  let c=0xffffffff;
+  for(const b of data){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}
+  return (c^0xffffffff)>>>0;
+}
+function makeStoredZip(files){
+  const enc=new TextEncoder(),local=[],central=[];let offset=0;
+  for(const [name,bytes0] of files){
+    const nameBytes=enc.encode(name),bytes=bytes0 instanceof Uint8Array?bytes0:enc.encode(bytes0),crc=zipCRC(bytes);
+    const lh=new Uint8Array(30+nameBytes.length),ld=new DataView(lh.buffer);
+    ld.setUint32(0,0x04034b50,true);ld.setUint16(4,20,true);ld.setUint32(14,crc,true);ld.setUint32(18,bytes.length,true);ld.setUint32(22,bytes.length,true);ld.setUint16(26,nameBytes.length,true);lh.set(nameBytes,30);
+    local.push(lh,bytes);
+    const ch=new Uint8Array(46+nameBytes.length),cd=new DataView(ch.buffer);
+    cd.setUint32(0,0x02014b50,true);cd.setUint16(4,20,true);cd.setUint16(6,20,true);cd.setUint32(16,crc,true);cd.setUint32(20,bytes.length,true);cd.setUint32(24,bytes.length,true);cd.setUint16(28,nameBytes.length,true);cd.setUint32(42,offset,true);ch.set(nameBytes,46);
+    central.push(ch);offset+=lh.length+bytes.length;
+  }
+  const csize=central.reduce((n,x)=>n+x.length,0),end=new Uint8Array(22),ed=new DataView(end.buffer);
+  ed.setUint32(0,0x06054b50,true);ed.setUint16(8,files.length,true);ed.setUint16(10,files.length,true);ed.setUint32(12,csize,true);ed.setUint32(16,offset,true);
+  return new Blob([...local,...central,end],{type:'application/zip'});
+}
+async function importPresetZip(file){
+  const entries=await unzipEntries(file),dec=new TextDecoder();
+  let manifestEntry=[...entries].find(([n])=>/^(manifest|presets?)\.json$/i.test(n.split('/').pop()));
+  if(!manifestEntry)manifestEntry=[...entries].find(([n])=>/\.json$/i.test(n));
+  if(!manifestEntry)throw Error('ZIP không có manifest.json hoặc presets.json.');
+  let doc;try{doc=JSON.parse(dec.decode(manifestEntry[1]))}catch{throw Error('Tệp JSON trong ZIP không hợp lệ.')}
+  let incoming=Array.isArray(doc)?doc:(doc.presets||doc.items||doc.data?.presets);
+  if(!Array.isArray(incoming))throw Error('Không tìm thấy danh sách preset trong ZIP.');
+  const lutDefs=Array.isArray(doc.luts)?doc.luts:[];
+  const importedLuts=[];
+  for(const raw of lutDefs){
+    if(!raw||!raw.name||!raw.data||!raw.size)continue;
+    const data=raw.data instanceof Array?new Uint8Array(raw.data):new Uint8Array(raw.data);
+    if(!Number.isInteger(raw.size)||raw.size<2||raw.size>65||data.length!==raw.size**3*3)continue;
+    importedLuts.push({...raw,id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),data});
+  }
+  let ok=0,skip=0;
+  const known=new Set(presets.map(p=>p.name.toLowerCase()));
+  for(const raw of incoming){
+    if(!raw||typeof raw!=='object'||typeof raw.name!=='string'||!raw.name.trim()){skip++;continue}
+    const p={name:raw.name.trim().slice(0,30),look:LOOKS[raw.look]?raw.look:DEF,lutId:null,lutMix:Number.isFinite(+raw.lutMix)?Math.max(0,Math.min(1,+raw.lutMix)):1,adj:{ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...(raw.adj||{})},pad:raw.pad&&typeof raw.pad==='object'?raw.pad:{x:0,y:0,w:0}};
+    if(raw.lutId){
+      const index=lutDefs.findIndex(x=>x.id===raw.lutId);
+      if(index>=0&&importedLuts[index])p.lutId=importedLuts[index].id;
+    }
+    if(known.has(p.name.toLowerCase())){skip++;continue}
+    known.add(p.name.toLowerCase());presets.push(p);ok++;
+  }
+  if(!ok&&!importedLuts.length)throw Error('Không tìm thấy preset hợp lệ trong gói ZIP.');
+  if(presets.length>200)presets=presets.slice(0,200);
+  if(importedLuts.length){
+    await dbReady;
+    if(!db)throw Error('Không thể lưu LUT trên thiết bị này.');
+    const txw=db.transaction('luts','readwrite'),st=txw.objectStore('luts');
+    for(const l of importedLuts)st.put(l);
+    await new Promise((res,rej)=>{txw.oncomplete=res;txw.onerror=txw.onabort=()=>rej(txw.error)});
+    luts.push(...importedLuts);
+  }
+  store.set('presets',presets);cat='Của tôi';store.set('cat',cat);renderLooks();
+  alert('Đã nhập '+ok+' preset'+(importedLuts.length?' và '+importedLuts.length+' LUT':'')+'. Bỏ qua '+skip+' mục trùng hoặc không hợp lệ.');
+}
+async function exportPresetZip(){
+  if(!presets.length){alert('Chưa có preset cá nhân để xuất.');return}
+  const used=[...new Set(presets.map(p=>p.lutId).filter(Boolean))],lutPack=[];
+  for(const id of used){const l=luts.find(x=>x.id===id);if(l)lutPack.push({id:l.id,name:l.name,size:l.size,dmin:l.dmin,dmax:l.dmax,data:Array.from(l.data)})}
+  const pack={format:'kinhngam-preset-pack',version:1,createdAt:new Date().toISOString(),presets,luts:lutPack};
+  const blob=makeStoredZip([['manifest.json',JSON.stringify(pack)]]),a=document.createElement('a'),u=URL.createObjectURL(blob);
+  a.href=u;a.download='KinhNgam-Presets.zip';a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);
+}
+zipInput.onchange=async()=>{const f=zipInput.files?.[0];zipInput.value='';if(!f)return;try{await importPresetZip(f)}catch(e){alert('Không nhập được preset ZIP: '+e.message)}};
 
 /* ---------- Preset của tôi ---------- */
 function openName(){$('nameDlg').returnValue='';$('nameIn').value='';$('nameDlg').showModal();$('nameIn').focus()}

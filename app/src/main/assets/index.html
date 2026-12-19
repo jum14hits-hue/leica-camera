@@ -94,6 +94,10 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 #guide[hidden]{display:none}
 #guide button{padding:5px 12px;font-size:12px}
 #guide button[hidden]{display:none}
+#zoomWheelPanel{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:4;display:flex;flex-direction:column;align-items:center;gap:6px;padding:9px 6px;border:1px solid #ffffff30;border-radius:18px;background:#09090bcc;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);touch-action:none}
+#zoomWheelPanel small{font:9px ui-monospace,monospace;color:#d0ccc3;letter-spacing:.08em}
+#zoomWheel{appearance:slider-vertical;-webkit-appearance:slider-vertical;writing-mode:vertical-lr;direction:rtl;width:28px;height:138px;margin:2px 0;accent-color:var(--acc);touch-action:none}
+#zoomValue{min-width:38px;text-align:center;font:11px ui-monospace,monospace;color:#f0c778}
 </style>
 </head>
 <body>
@@ -118,6 +122,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
       <div id="grid"></div><div id="level"></div><div id="focus"></div>
       <div id="count"></div><div id="flash"></div><div id="info"></div>
       <div id="guide" hidden><span id="gtxt"></span><button id="gapply" hidden></button></div>
+      <div id="zoomWheelPanel" aria-label="Bánh xe zoom"><small>ZOOM</small><input id="zoomWheel" type="range" min="1" max="5" step="0.01" value="1" aria-label="Điều chỉnh zoom"><output id="zoomValue">1.0×</output></div>
     </div>
     <div id="pad" hidden>
       <div id="padHead"><div><strong>Photographic Styles</strong><small id="padName">Điều chỉnh phong cách đang chọn</small></div><div id="padActions"><button id="padReset">Đặt lại</button><button id="padClose">Đóng</button></div></div>
@@ -533,7 +538,8 @@ async function openCamera(){
     stream=s;track=s.getVideoTracks()[0];cam.srcObject=s;await cam.play();
     const caps=track.getCapabilities?.()??{};
     $('torch').hidden=!caps.torch;
-    hwZoom=!!caps.zoom&&caps.zoom.min<=1&&caps.zoom.max>=3;
+    hwZoom=!!caps.zoom&&caps.zoom.min<=1&&caps.zoom.max>1;
+    zoomMin=1;zoomMax=hwZoom?Math.max(3,Math.min(10,caps.zoom.max)):5;
     setZoom(S.zoom);
     $('msg').style.display='none';
   }catch(e){
@@ -543,10 +549,50 @@ async function openCamera(){
     $('msg').style.display='flex';
   }
 }
+let zoomMin=1,zoomMax=5;
+function syncZoomUI(){
+  const wheel=$('zoomWheel');wheel.min=zoomMin;wheel.max=zoomMax;wheel.value=Math.max(zoomMin,Math.min(zoomMax,S.zoom));
+  $('zoomValue').textContent=Number(S.zoom).toFixed(1)+'×';
+  document.querySelectorAll('[data-zoom]').forEach(b=>b.classList.toggle('on',Math.abs(+b.dataset.zoom-S.zoom)<.025));
+}
 function setZoom(z){
+  z=Math.max(zoomMin,Math.min(zoomMax,Number(z)||1));
   S.zoom=z;
-  if(hwZoom)track.applyConstraints({advanced:[{zoom:z}]}).catch(()=>{hwZoom=false});
-  document.querySelectorAll('[data-zoom]').forEach(b=>b.classList.toggle('on',+b.dataset.zoom===z));
+  if(hwZoom&&track)track.applyConstraints({advanced:[{zoom:z}]}).catch(()=>{hwZoom=false;syncZoomUI()});
+  syncZoomUI();
+}
+function manualZoom(z){resetCrop();setZoom(z)}
+// Zoom bằng thao tác chụm/mở hai ngón trên khung ngắm.
+{
+  const frame=$('frame'),points=new Map();let pinchStart=0,zoomStart=1;
+  let ignoreTapUntil=0;
+  frame.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse')return;
+    points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(points.size===2){
+      const a=[...points.values()];pinchStart=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      zoomStart=S.zoom;resetCrop();ignoreTapUntil=Date.now()+700;
+      e.preventDefault();
+    }
+  },{passive:false});
+  frame.addEventListener('pointermove',e=>{
+    if(!points.has(e.pointerId))return;
+    points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(points.size>=2&&pinchStart>0){
+      const a=[...points.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      if(d>0)setZoom(zoomStart*d/pinchStart);
+      ignoreTapUntil=Date.now()+700;e.preventDefault();
+    }
+  },{passive:false});
+  const end=e=>{points.delete(e.pointerId);if(points.size<2)pinchStart=0};
+  frame.addEventListener('pointerup',end);frame.addEventListener('pointercancel',end);
+  frame.addEventListener('wheel',e=>{
+    e.preventDefault();manualZoom(S.zoom*Math.exp(-e.deltaY*.0018));
+  },{passive:false});
+  $('zoomWheel').addEventListener('input',e=>manualZoom(+e.target.value));
+  $('zoomWheelPanel').addEventListener('pointerdown',e=>e.stopPropagation());
+  $('zoomWheelPanel').addEventListener('click',e=>e.stopPropagation());
+  window.__ignoreCameraTap=()=>Date.now()<ignoreTapUntil;
 }
 let lastInfo=0,lastDraw=0;
 function loop(t){
@@ -991,14 +1037,14 @@ $('levelBtn').onclick=async()=>{
   window[on?'addEventListener':'removeEventListener']('deviceorientation',tilt);
 };
 $('torch').onclick=()=>track?.applyConstraints({advanced:[{torch:!torchOn}]}).then(()=>{torchOn=!torchOn;$('torch').classList.toggle('on',torchOn)}).catch(()=>{});
-document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>{resetCrop();setZoom(+b.dataset.zoom)});
+document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>manualZoom(+b.dataset.zoom));
 $('flip').onclick=()=>{resetCrop();tiltHist=[];cancelCountdown();S.facing=S.facing==='user'?'environment':'user';openCamera()};
 $('shutter').onclick=shutter;$('retry').onclick=openCamera;
 $('thumb').onclick=()=>{cancelCountdown();$('gallery').showModal();showGrid()};
 $('close').onclick=()=>$('gallery').close();
 $('gallery').onclose=()=>{$('items').replaceChildren();$('one').replaceChildren()};
 $('stage').onclick=e=>{
-  if(!track||e.target!==view)return;
+  if(!track||e.target!==view||window.__ignoreCameraTap?.())return;
   const f=$('focus');f.style.left=e.offsetX+'px';f.style.top=e.offsetY+'px';
   if(track.getCapabilities?.().focusMode?.includes('single-shot')){
     track.applyConstraints({advanced:[{focusMode:'single-shot'}]}).catch(()=>{});

@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> handle(request));
             }
 
-            // Chọn file LUT (.cube): WebView mặc định không mở trình chọn file
+            // Chọn file LUT (.cube, .png, .jpg): WebView mặc định không mở trình chọn file
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (chooser != null) chooser.onReceiveValue(null);
@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
                 i.setType("*/*");
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try {
-                    startActivityForResult(Intent.createChooser(i, "Chọn file LUT (.cube)"), FILE);
+                    startActivityForResult(Intent.createChooser(i, "Chọn file LUT (.cube, .png, .jpg)"), FILE);
                 } catch (Exception e) {
                     chooser = null;
                     cb.onReceiveValue(null);
@@ -119,7 +119,6 @@ public class MainActivity extends Activity {
 
     private static String permissionFor(String resource) {
         if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) return Manifest.permission.CAMERA;
-        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) return Manifest.permission.RECORD_AUDIO;
         return null;
     }
 
@@ -208,25 +207,22 @@ public class MainActivity extends Activity {
                 });
     }
 
-    /** Ghi ảnh/video vào Pictures/KinhNgam hoặc Movies/KinhNgam, nhận dữ liệu theo từng khúc. */
+    /** Ghi ảnh JPEG vào Pictures/KinhNgam, nhận dữ liệu theo từng khúc. */
     private class Saver {
         private final Map<String, OutputStream> open = new ConcurrentHashMap<>();
 
         @JavascriptInterface
         public String begin(String name, String mime) {
-            if (!name.matches("kinhngam-\\d+\\.(jpg|mp4|webm)")) return "";
-            if (!mime.equals("image/jpeg") && !mime.equals("video/mp4") && !mime.equals("video/webm")) return "";
-            boolean video = mime.startsWith("video/");
+            if (!name.matches("kinhngam-\\d+\\.jpg")) return "";
+            if (!mime.equals("image/jpeg")) return "";
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, (video ? "Movies" : "Pictures") + "/KinhNgam");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/KinhNgam");
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = null;
             try {
-                uri = getContentResolver().insert(video
-                        ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                        : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
                 if (uri == null) return "";
                 open.put(uri.toString(), getContentResolver().openOutputStream(uri));
                 return uri.toString();

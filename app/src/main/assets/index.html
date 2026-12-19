@@ -88,6 +88,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
     <button id="aiBtn">AI bố cục</button>
     <button id="autoLevel">Tự cân khung</button>
     <button id="autoCrop">Tự crop</button>
+    <button id="hqBtn">Hậu kỳ: tắt</button>
     <button id="torch" hidden>Đèn</button>
     <button id="stamp">Khung ảnh</button>
     <button id="adj">Chỉnh</button>
@@ -541,7 +542,7 @@ async function takePhoto(){
   const pad=S.stamp?Math.round(Math.min(view.width,view.height)*.04):0,foot=pad*3;
   const c=document.createElement('canvas');c.width=view.width+pad*2;c.height=view.height+(pad?pad+foot:0);
   const x=c.getContext('2d');
-  x.fillStyle='#f4f1ea';x.fillRect(0,0,c.width,c.height);x.drawImage(view,pad,pad);
+  x.fillStyle='#f4f1ea';x.fillRect(0,0,c.width,c.height);x.drawImage(S.hq?enhanceCanvas(view,S.hq):view,pad,pad);
   if(pad){x.fillStyle='#222';x.textBaseline='middle';x.font=`600 ${pad}px system-ui`;
     const y=c.height-foot/2;x.fillText('KÍNH NGẮM',pad,y);
     x.textAlign='right';x.font=`${pad*.7}px system-ui`;x.fillText(lookName()+'  '+new Date().toLocaleDateString('vi-VN'),c.width-pad,y)}
@@ -582,6 +583,7 @@ function showOne(s){
   const bar=document.createElement('div');
   bar.append(btn('← Quay lại',showGrid),btn(window.Android?'Lưu vào máy':'Tải về',()=>{if(window.Android){exportNative(s);return}const a=document.createElement('a');a.href=url(s.blob);a.download=file.name;a.click()}));
   if(navigator.canShare?.({files:[file]}))bar.append(btn('Chia sẻ / Lưu vào máy',()=>navigator.share({files:[file]}).catch(()=>{})));
+  if(s.blob.type==='image/jpeg')bar.append(btn('Tăng cường',async()=>{const lv=S.hq||2;try{await save(await enhanceBlob(s.blob,lv));showGrid()}catch(e){alert('Không tăng cường được: '+e.message)}}));
   bar.append(btn('Xoá',async()=>{if(confirm('Xoá vĩnh viễn mục này?')){await remove(s.id);showGrid()}}));
   $('items').replaceChildren();$('one').replaceChildren(media(s,true),bar);
 }
@@ -1002,6 +1004,86 @@ for(const [id,key] of [['aiBtn','ai'],['autoLevel','autoLevel'],['autoCrop','aut
   };
 }
 updateGuide();
+/* ---------- Hậu kỳ nâng nét (thuật toán cổ điển trên GPU, không phải mạng nơ-ron) ---------- */
+const HQ_LEVELS=[null,{n:.9,ls:.30,hr:.25,cl:.35,sh:.55,vb:.20,sc:.10},{n:1.3,ls:.50,hr:.40,cl:.60,sh:.95,vb:.35,sc:.18},{n:1.8,ls:.75,hr:.55,cl:.90,sh:1.4,vb:.50,sc:.26}];
+const HQ_NAMES=['Hậu kỳ: tắt','Hậu kỳ: nhẹ','Hậu kỳ: vừa','Hậu kỳ: mạnh'];
+let hqGL=null;
+function noiseSigma(src){ // Immerkaer, trên bản thu nhỏ ~512px, thang 0..1
+  const k=Math.min(1,512/Math.max(src.width,src.height)),w=Math.max(8,Math.round(src.width*k)),h=Math.max(8,Math.round(src.height*k));
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)/255;
+  let s=0;
+  for(let y=1;y<h-1;y++)for(let i=y*w+1,e=y*w+w-1;i<e;i++)
+    s+=Math.abs(4*g[i]-2*(g[i-1]+g[i+1]+g[i-w]+g[i+w])+g[i-w-1]+g[i-w+1]+g[i+w-1]+g[i+w+1]);
+  return Math.sqrt(Math.PI/2)*s/(6*(w-2)*(h-2));
+}
+function hqInit(){
+  const cv=document.createElement('canvas'),g=cv.getContext('webgl',{antialias:false,preserveDrawingBuffer:true});
+  if(!g)return null;
+  const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(o));return o};
+  const p=g.createProgram();
+  g.attachShader(p,sh(g.VERTEX_SHADER,'attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
+  g.attachShader(p,sh(g.FRAGMENT_SHADER,`precision highp float;varying vec2 uv;uniform sampler2D t;uniform vec2 px;
+  uniform float sn,ls,hr,cl,sh,vb,sc,R;
+  float Y(vec3 c){return dot(c,vec3(.299,.587,.114));}
+  vec3 T(vec2 o){return texture2D(t,uv+o*px).rgb;}
+  void main(){
+    vec3 c0=T(vec2(0.));float l0=Y(c0);
+    // 1) khử nhiễu song phương, ngưỡng theo nhiễu ước lượng được
+    float rs=max(sn*sn*8.,1e-5),ws=0.;vec3 a=vec3(0.);
+    for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){vec3 s=T(vec2(float(i),float(j)));vec3 dd=s-c0;
+      float w=exp(-float(i*i+j*j)/4.5)*exp(-dot(dd,dd)/rs);a+=w*s;ws+=w;}
+    vec3 d=a/ws;
+    // 2) nền sáng cục bộ (tông màu cục bộ + clarity)
+    float b=0.;for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)b+=Y(T(vec2(float(i),float(j))*R));b/=25.;
+    float L=Y(d);
+    d*=1.+ls*(1.-smoothstep(.05,.55,b))*(1.-smoothstep(.35,.9,L))*.9;           // nâng vùng tối, giữ vùng sáng
+    d-=hr*.35*smoothstep(.6,1.,b)*smoothstep(.5,1.,L)*(d-vec3(b));              // kéo lại vùng cháy sáng
+    d+=cl*(Y(d)-b)*(1.-abs(2.*Y(d)-1.))*.9;                                      // clarity ở trung tông
+    // 3) nét hoá, bỏ qua biên độ nhỏ hơn mức nhiễu
+    vec3 bl=(T(vec2(-1.,0.))+T(vec2(1.,0.))+T(vec2(0.,-1.))+T(vec2(0.,1.))+c0*4.)/8.;
+    vec3 dt=c0-bl;float m=smoothstep(sn*1.6,sn*4.5,abs(Y(dt)));
+    d+=sh*dt*m;
+    // 4) đường cong S nhẹ và vibrance bảo vệ da
+    d=mix(d,d*d*(3.-2.*d),sc);
+    float Lm=Y(d),mx=max(d.r,max(d.g,d.b)),mn=min(d.r,min(d.g,d.b)),st=mx-mn;
+    float skin=smoothstep(.0,.15,d.r-d.g)*smoothstep(.0,.1,d.g-d.b)*(1.-smoothstep(.55,.8,st));
+    d=mix(vec3(Lm),d,1.+vb*(1.-st)*(1.-.6*skin));
+    gl_FragColor=vec4(clamp(d,0.,1.),1.);}`));
+  g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));g.useProgram(p);
+  g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);
+  const a=g.getAttribLocation(p,'p');g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);
+  const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);
+  for(const [k,v] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR']])g.texParameteri(g.TEXTURE_2D,g['TEXTURE_'+k],g[v]);
+  const u={};for(const n of ['t','px','sn','ls','hr','cl','sh','vb','sc','R'])u[n]=g.getUniformLocation(p,n);
+  g.uniform1i(u.t,0);return {cv,g,u};
+}
+// Trả về canvas mới đã nâng nét; nếu không chạy được thì trả lại ảnh gốc
+function enhanceCanvas(src,level){
+  const L=HQ_LEVELS[level];if(!L)return src;
+  try{
+    hqGL=hqGL||hqInit();if(!hqGL)return src;
+    const {cv,g,u}=hqGL,mx=Math.min(4096,g.getParameter(g.MAX_TEXTURE_SIZE)),k=Math.min(1,mx/Math.max(src.width,src.height));
+    const w=Math.round(src.width*k),h=Math.round(src.height*k);
+    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+    g.viewport(0,0,w,h);g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
+    g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,src);
+    const sn=Math.max(.004,Math.min(.08,noiseSigma(src)))*L.n;
+    g.uniform2f(u.px,1/w,1/h);g.uniform1f(u.sn,sn);g.uniform1f(u.ls,L.ls);g.uniform1f(u.hr,L.hr);g.uniform1f(u.cl,L.cl);
+    g.uniform1f(u.sh,L.sh);g.uniform1f(u.vb,L.vb);g.uniform1f(u.sc,L.sc);g.uniform1f(u.R,Math.max(6,Math.max(w,h)/160));
+    g.drawArrays(g.TRIANGLE_STRIP,0,4);
+    const o=document.createElement('canvas');o.width=w;o.height=h;o.getContext('2d').drawImage(cv,0,0);return o;
+  }catch(e){console.warn('hq',e);hqGL=null;return src}
+}
+async function enhanceBlob(blob,level){
+  const bmp=await createImageBitmap(blob),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;
+  c.getContext('2d').drawImage(bmp,0,0);bmp.close?.();
+  return toBlob(enhanceCanvas(c,level));
+}
+S.hq=+store.get('hq',0);
+{const b=$('hqBtn');b.textContent=HQ_NAMES[S.hq];b.classList.toggle('on',S.hq>0);
+ b.onclick=()=>{S.hq=(S.hq+1)%4;store.set('hq',S.hq);b.textContent=HQ_NAMES[S.hq];b.classList.toggle('on',S.hq>0)}}
 
 view.addEventListener('webglcontextlost',e=>e.preventDefault());
 view.addEventListener('webglcontextrestored',initGL);

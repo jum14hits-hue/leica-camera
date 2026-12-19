@@ -408,6 +408,7 @@ function initGL(){
   precision mediump float;
   #endif
   uniform sampler2D t,lutTex;
+  uniform vec2 sens;
   uniform float sat,con,warm,fade,vig,grain,ev,seed,k,roll,useLut,lutN,lutMix,analog,analogMode,minecraft,pixelSize;uniform vec3 lutMin,lutScale;
   uniform vec3 sh,hi;
   varying vec2 uv,q;
@@ -654,7 +655,7 @@ function keyBtn(key,label,css,fn){
   const b=btn('',fn),d=document.createElement('span');d.className='dot';d.style.background=css;
   b.append(d,label);b.dataset.key=key;return b;
 }
-function setEffect(mode){S.effect=mode;store.set('effect',mode);renderLooks();}
+function setEffect(mode){S.effect=mode;store.set('effect',mode);if(mode!=='off'){$('panel').classList.add('open');$('adj').classList.add('on')}if(typeof syncFx==='function')syncFx();renderLooks();}
 function selectLook(n){S.look=n;S.lutId=null;activePreset=null;store.set('look',n);store.set('lutId',null);updateLutRow();updatePad();refreshOn()}
 function selectLut(id){S.lutId=id;activePreset=null;store.set('lutId',id);updateLutRow();updatePad();refreshOn()}
 function renderLooks(){
@@ -886,7 +887,7 @@ async function importPresetZip(file){
   const known=new Set(presets.map(p=>p.name.toLowerCase()));
   for(const raw of incoming){
     if(!raw||typeof raw!=='object'||typeof raw.name!=='string'||!raw.name.trim()){skip++;continue}
-    const p={name:raw.name.trim().slice(0,30),look:LOOKS[raw.look]?raw.look:DEF,lutId:null,lutMix:Number.isFinite(+raw.lutMix)?Math.max(0,Math.min(1,+raw.lutMix)):1,adj:{ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...(raw.adj||{})},pad:raw.pad&&typeof raw.pad==='object'?raw.pad:{x:0,y:0,w:0}};
+    const p={name:raw.name.trim().slice(0,30),look:LOOKS[raw.look]?raw.look:DEF,lutId:null,lutMix:Number.isFinite(+raw.lutMix)?Math.max(0,Math.min(1,+raw.lutMix)):1,adj:{ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...(raw.adj||{})},pad:raw.pad&&typeof raw.pad==='object'?raw.pad:{x:0,y:0,w:0},effect:['off','film','vhs','crt','minecraft'].includes(raw.effect)?raw.effect:'off',effectAmount:Math.max(0,Math.min(1,Number(raw.effectAmount??.65))),pixelSize:Math.max(2,Math.min(24,Number(raw.pixelSize??10)))};
     if(raw.lutId){
       const mapped=lutIdMap.get(raw.lutId);
       if(mapped)p.lutId=mapped;

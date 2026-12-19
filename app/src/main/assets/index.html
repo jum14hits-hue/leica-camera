@@ -387,7 +387,7 @@ function initGL(){
   precision mediump float;
   #endif
   uniform sampler2D t,lutTex;
-  uniform float sat,con,warm,fade,vig,grain,ev,seed,k,roll,useLut,lutN,lutMix,lutMin,lutScale;
+  uniform float sat,con,warm,fade,vig,grain,ev,seed,k,roll,useLut,lutN,lutMix;uniform vec3 lutMin,lutScale;
   uniform vec3 sh,hi;
   varying vec2 uv,q;
   vec3 lut(vec3 c){
@@ -464,7 +464,7 @@ function draw(g){
   if(lut&&lutOn!==lut.id)uploadLut(lut);
   gl.uniform2f(U.crop,g.cx,g.cy);gl.uniform1f(U.mir,S.facing==='user'?-1:1);gl.uniform2f(U.off,g.ox,g.oy);gl.uniform2f(U.sens,cam.videoWidth,cam.videoHeight);gl.uniform1f(U.ys,-1);gl.uniform1f(U.rot,g.rot);
   gl.uniform1f(U.useLut,lut?1:0);
-  if(lut){gl.uniform1f(U.lutN,lut.size);gl.uniform1f(U.lutMix,S.lutMix);gl.uniform1f(U.lutMin,lut.dmin);gl.uniform1f(U.lutScale,1/(lut.dmax-lut.dmin))}
+  if(lut){gl.uniform1f(U.lutN,lut.size);gl.uniform1f(U.lutMix,S.lutMix);gl.uniform3fv(U.lutMin,lut.dmin);gl.uniform3fv(U.lutScale,lut.dmax.map((v,i)=>1/(v-lut.dmin[i])))}
   gl.uniform3fv(U.sh,L.sh);gl.uniform3fv(U.hi,L.hi);
   const v={sat:L.sat,con:L.con+A.con,warm:L.warm+A.temp,fade:L.fade,vig:L.vig+A.vig,grain:L.grain+A.grain,ev:A.ev+(L.ev||0),seed:Math.random()*100,k:L.k,roll:L.roll||0};
   for(const k in v)gl.uniform1f(U[k],v[k]);
@@ -640,14 +640,14 @@ renderLooks();updatePad();
 
 /* ---------- LUT .cube ---------- */
 function parseCube(text,fallback){
-  let n3=0,n1=0,dmin=0,dmax=1,title='';const vals=[];
+  let n3=0,n1=0,dmin=[0,0,0],dmax=[1,1,1],title='';const vals=[];
   for(const raw of text.split(/\r?\n/)){
     const ln=raw.trim();if(!ln||ln[0]==='#')continue;
     const c=ln.charCodeAt(0);
     if((c>=65&&c<=90)||(c>=97&&c<=122)){
       const [kw,...r]=ln.split(/\s+/);
       if(kw==='LUT_3D_SIZE')n3=+r[0];else if(kw==='LUT_1D_SIZE')n1=+r[0];
-      else if(kw==='DOMAIN_MIN')dmin=+r[0];else if(kw==='DOMAIN_MAX')dmax=+r[0];
+      else if(kw==='DOMAIN_MIN')dmin=r.slice(0,3).map(Number);else if(kw==='DOMAIN_MAX')dmax=r.slice(0,3).map(Number);
       else if(kw==='TITLE')title=ln.slice(5).trim().replace(/^"|"$/g,'');
       continue;
     }
@@ -655,7 +655,7 @@ function parseCube(text,fallback){
   }
   let N0=n3||n1;
   if(!Number.isInteger(N0)||N0<2||N0>(n3?65:4096))throw Error('Không đọc được kích thước LUT.');
-  if(!(dmax>dmin))throw Error('Khoảng DOMAIN của LUT không hợp lệ.');
+  if(dmin.length!==3||dmax.length!==3||dmin.some((v,i)=>!Number.isFinite(v)||!Number.isFinite(dmax[i])||dmax[i]<=v))throw Error('Khoảng DOMAIN của LUT không hợp lệ.');
   if(vals.length!==N0*(n3?N0*N0:1)*3)throw Error('Số dòng dữ liệu của LUT không khớp với kích thước khai báo.');
   let cube=vals;
   if(!n3){ // LUT 1D → bảng 3D 33 điểm
@@ -668,6 +668,7 @@ function parseCube(text,fallback){
 }
 function buildLut(cube,N0,dmin,dmax,name){
   const N=Math.min(N0,Math.floor(Math.sqrt(gl.getParameter(gl.MAX_TEXTURE_SIZE)))),data=new Uint8Array(N*N*N*3);
+  dmin=Array.isArray(dmin)?dmin:[dmin,dmin,dmin];dmax=Array.isArray(dmax)?dmax:[dmax,dmax,dmax];
   const mp=i=>N===N0?i:Math.round(i*(N0-1)/(N-1));
   for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){
     const src=(mp(r)+mp(g)*N0+mp(b)*N0*N0)*3,dst=(g*N*N+b*N+r)*3;
@@ -687,8 +688,9 @@ async function decodeImage(f){
   const w=bmp.width||bmp.naturalWidth,h=bmp.height||bmp.naturalHeight;
   if(w*h>17e6)throw Error('Ảnh LUT quá lớn.');
   const c=document.createElement('canvas');c.width=w;c.height=h;
-  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0);
-  return {w,h,d:x.getImageData(0,0,w,h).data};
+  try{const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0);
+    return {w,h,d:x.getImageData(0,0,w,h).data};
+  }finally{bmp.close?.()}
 }
 function cubeFromImage({w,h,d}){
   const fill=(N,at)=>{const c=new Float32Array(N*N*N*3);let o=0;

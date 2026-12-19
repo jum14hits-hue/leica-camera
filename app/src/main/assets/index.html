@@ -779,7 +779,7 @@ $('nameDlg').onclose=()=>{
 function applyPreset(p){
   let lutId=p.lutId;
   if(lutId&&!luts.some(l=>l.id===lutId)){alert('LUT của preset này đã bị xoá, dùng màu nền thay thế.');lutId=null}
-  S.look=LOOKS[p.look]?p.look:DEF;if(p.pad)S.pads[S.look]={...p.pad};store.set('pads',S.pads);S.lutId=lutId;S.lutMix=p.lutMix??1;S.adj={ev:0,con:0,temp:0,grain:0,vig:0,...p.adj};
+  S.look=LOOKS[p.look]?p.look:DEF;if(p.pad)S.pads[S.look]={...p.pad};store.set('pads',S.pads);S.lutId=lutId;S.lutMix=p.lutMix??1;S.adj={ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...p.adj};
   store.set('look',S.look);store.set('lutId',S.lutId);store.set('lutMix',S.lutMix);store.set('adj',S.adj);
   setSliders();updateLutRow();updatePad();activePreset=p.name;renderLooks();
 }

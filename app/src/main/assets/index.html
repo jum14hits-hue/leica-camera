@@ -30,11 +30,17 @@ canvas#view{display:block;border-radius:4px;background:#000}
 #count{inset:0;display:flex;align-items:center;justify-content:center;font:200 96px/1 system-ui;text-shadow:0 2px 12px #000}
 #focus{width:64px;height:64px;border:1.5px solid var(--acc);opacity:0;transform:translate(-50%,-50%)}
 #info{position:absolute;left:8px;bottom:8px;font:11px/1.3 system-ui,sans-serif;background:#0009;padding:3px 7px;border-radius:4px;pointer-events:none}
-#panel{display:none;padding:4px 20px;flex:none}
+#panel{display:none;padding:10px 16px 8px;flex:none;max-height:26dvh;overflow-y:auto;background:linear-gradient(180deg,#1b1b1e,#121214);border-top:1px solid #ffffff12;border-bottom:1px solid #ffffff12}
 #panel.open{display:block}
-#panel label{display:grid;grid-template-columns:90px 1fr 40px;gap:10px;align-items:center;font-size:12px;color:var(--dim);padding:3px 0}
-#panel input{width:100%;accent-color:var(--acc)}
-output{text-align:right;font-family:ui-monospace,monospace}
+#panel label{display:grid;grid-template-columns:92px minmax(80px,1fr) 38px;gap:10px;align-items:center;font-size:12px;color:#c7c4bd;padding:5px 0}
+#panel input{width:100%;accent-color:var(--acc);height:24px}
+#panel input[type=range]{appearance:none;background:transparent}
+#panel input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:8px;background:linear-gradient(90deg,var(--acc),#777 80%)}
+#panel input[type=range]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;border-radius:50%;background:#f4f1e9;border:2px solid var(--acc);margin-top:-6px}
+#panel output{text-align:right;font:11px ui-monospace,monospace;color:#e8c27c}
+#panel .panel-title{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:650;letter-spacing:.04em;color:#f0ece4;margin-bottom:5px}
+#panel .panel-title small{font-weight:400;color:var(--dim)}
+#panel button{margin:6px 0 0;padding:6px 14px;font-size:11px}
 #bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:8px 20px 14px;flex:none}
 #thumb{width:54px;height:54px;border-radius:10px;padding:0;overflow:hidden;font-size:11px}
 #thumb img{width:100%;height:100%;object-fit:cover}
@@ -86,8 +92,8 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
     <button id="gridBtn">Lưới</button>
     <button id="levelBtn">Cân bằng</button>
     <button id="aiBtn">AI bố cục</button>
-    <button id="autoLevel">Tự cân khung</button>
-    <button id="autoCrop">Tự crop</button>
+    <button id="autoLevel" hidden>Tự cân khung</button>
+    <button id="autoCrop" hidden>Tự crop</button>
     <button id="hqBtn">Hậu kỳ: tắt</button>
     <button id="torch" hidden>Đèn</button>
     <button id="stamp">Khung ảnh</button>
@@ -346,8 +352,10 @@ for (const f of EXTRA100_FAMILIES) {
 }
 const NEUTRAL={roll:0,sat:1,con:1,warm:0,fade:0,vig:0,grain:0,sh:[.5,.5,.5],hi:[.5,.5,.5],k:0};
 const RATIOS={'3:2':3/2,'4:3':4/3,'1:1':1,'16:9':16/9,'65:24':65/24};
-const SLIDERS=[['ev','Bù sáng',-2,2,.1],['con','Tương phản',-.5,.5,.05],['temp','Nhiệt màu',-.15,.15,.01],['grain','Hạt phim',0,.2,.01],['vig','Tối góc',-.3,.6,.05]];
-const S={look:store.get('look',DEF),ratio:store.get('ratio','3:2'),timer:0,lutId:null,lutMix:store.get('lutMix',1),zoom:1,crop:null,rot:0,rotT:0,ai:store.get('ai',false),autoLevel:store.get('autoLevel',false),autoCrop:store.get('autoCrop',false),facing:'environment',stamp:store.get('stamp',false),adj:store.get('adj',{ev:0,con:0,temp:0,grain:0,vig:0})};
+const SLIDERS=[['ev','Phơi sáng',-2,2,.1],['con','Tương phản',-.5,.5,.05],['sat','Bão hòa',-.5,.5,.05],['temp','Ấm / lạnh',-.15,.15,.01],['grain','Hạt phim',0,.2,.01],['vig','Tối góc',-.3,.6,.05]];
+const S={look:store.get('look',DEF),ratio:store.get('ratio','3:2'),timer:0,lutId:null,lutMix:store.get('lutMix',1),zoom:1,crop:null,rot:0,rotT:0,ai:store.get('ai',false),autoLevel:store.get('autoLevel',false),autoCrop:store.get('autoCrop',false),facing:'environment',stamp:store.get('stamp',false),adj:store.get('adj',{ev:0,con:0,sat:0,temp:0,grain:0,vig:0})};
+S.adj={ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...S.adj};
+S.ai=!!(S.ai||store.get('autoLevel',false)||store.get('autoCrop',false));S.autoLevel=S.ai;S.autoCrop=S.ai;
 if(!LOOKS[S.look])S.look=DEF; if(!RATIOS[S.ratio])S.ratio='3:2';
 const luts=[];
 const lookName=()=>{const l=S.lutId&&luts.find(x=>x.id===S.lutId);return l?l.name:S.look};
@@ -466,7 +474,7 @@ function draw(g){
   gl.uniform1f(U.useLut,lut?1:0);
   if(lut){gl.uniform1f(U.lutN,lut.size);gl.uniform1f(U.lutMix,S.lutMix);gl.uniform3fv(U.lutMin,lut.dmin);gl.uniform3fv(U.lutScale,lut.dmax.map((v,i)=>1/(v-lut.dmin[i])))}
   gl.uniform3fv(U.sh,L.sh);gl.uniform3fv(U.hi,L.hi);
-  const v={sat:L.sat,con:L.con+A.con,warm:L.warm+A.temp,fade:L.fade,vig:L.vig+A.vig,grain:L.grain+A.grain,ev:A.ev+(L.ev||0),seed:Math.random()*100,k:L.k,roll:L.roll||0};
+  const v={sat:L.sat+A.sat,con:L.con+A.con,warm:L.warm+A.temp,fade:L.fade,vig:L.vig+A.vig,grain:L.grain+A.grain,ev:A.ev+(L.ev||0),seed:1,k:L.k,roll:L.roll||0};
   for(const k in v)gl.uniform1f(U[k],v[k]);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }
@@ -484,7 +492,7 @@ async function openCamera(){
   stream?.getTracks().forEach(t=>t.stop());stream=track=null;torchOn=false;$('torch').classList.remove('on');
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw {name:'Insecure'};
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing,width:{ideal:3840},height:{ideal:2160}},audio:false});
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}},audio:false});
     if(id!==opening){s.getTracks().forEach(t=>t.stop());return}
     stream=s;track=s.getVideoTracks()[0];cam.srcObject=s;await cam.play();
     const caps=track.getCapabilities?.()??{};
@@ -504,11 +512,12 @@ function setZoom(z){
   if(hwZoom)track.applyConstraints({advanced:[{zoom:z}]}).catch(()=>{hwZoom=false});
   document.querySelectorAll('[data-zoom]').forEach(b=>b.classList.toggle('on',+b.dataset.zoom===z));
 }
-let lastInfo=0;
+let lastInfo=0,lastDraw=0;
 function loop(t){
   requestAnimationFrame(loop);
   if(!track||cam.readyState<2||busy||$('gallery').open)return;
-  draw(geometry(1280));
+  if(t-lastDraw<33)return;lastDraw=t;
+  draw(geometry(960));
   aiTick(t);
   if(t-lastInfo>400){lastInfo=t;const g=geometry(1e5);
     $('info').textContent=`${g.w}×${g.h} · ${lookName()} · ${S.adj.ev>0?'+':''}${S.adj.ev.toFixed(1)} EV`}
@@ -778,6 +787,7 @@ function delPreset(){
   if(!confirm('Xoá preset "'+activePreset+'"?'))return;
   presets=presets.filter(x=>x.name!==activePreset);store.set('presets',presets);activePreset=null;renderLooks();
 }
+const panelTitle=document.createElement('div');panelTitle.className='panel-title';panelTitle.innerHTML='<span>CHỈNH MÀU</span><small>Phong cách ảnh · xem trước trực tiếp</small>';$('panel').append(panelTitle);
 const SL={};
 for(const [key,label,min,max,step] of SLIDERS){
   const l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output');
@@ -836,7 +846,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 /* ---------- AI bố cục + cân khung ---------- */
 // Không dùng mạng nơ-ron: tìm vùng nổi bật (độ tương phản tâm–viền, màu lạ, cạnh, da người), chấm điểm các khung cắt theo quy tắc 1/3, tránh cắt cụt chủ thể.
-const AIW=96,LVW=256,NOFOCUS_CONC=.5;
+const AIW=88,LVW=160,NOFOCUS_CONC=.5;
 const ac=document.createElement('canvas'),actx=ac.getContext('2d',{willReadFrequently:true});
 const lc=document.createElement('canvas'),lctx=lc.getContext('2d',{willReadFrequently:true});
 let sug=null,stab=0,prevBest=null,tiltHist=[],tiltNow=0,lastAI=0,lastGood=0,ovOn=false;
@@ -948,14 +958,18 @@ function analyzeFrame(){
     sug=decide(computeSaliency(actx.getImageData(0,0,AIW,H).data,AIW,H),fm,AIW,H);
   }
   if(S.ai||S.autoLevel){
-    const H=Math.round(LVW*fm.vh/fm.vw);
+    const H=Math.max(8,Math.round(LVW*fm.vh/fm.vw));
     if(lc.width!==LVW||lc.height!==H){lc.width=LVW;lc.height=H}
     lctx.setTransform(front?-1:1,0,0,1,front?LVW:0,0);lctx.drawImage(cam,0,0,LVW,H);lctx.setTransform(1,0,0,1,0,0);
     const t=detectTilt(lctx.getImageData(0,0,LVW,H).data,LVW,H);
     tiltHist.push(t.conf>.25&&t.axisFrac>.3?t.tilt:null);if(tiltHist.length>6)tiltHist.shift();
     const v=tiltHist.filter(x=>x!==null).sort((a,b)=>a-b);
     tiltNow=v.length>=3?v[v.length>>1]:0;
-    S.rotT=S.autoLevel&&Math.abs(tiltNow)>=.4&&Math.abs(tiltNow)<=12?-tiltNow*Math.PI/180:0;
+    S.rotT=S.ai&&Math.abs(tiltNow)>=.4&&Math.abs(tiltNow)<=12?-tiltNow*Math.PI/180:0;
+  }
+  if(S.ai&&S.autoCrop&&sug?.cropGain&&!sug.needPan&&!S.crop&&stab>=4&&sug.best){
+    const m=frameModel(true);S.crop={x:sug.best.x,y:sug.best.y,s:sug.best.w/m.base.w};
+    sug={...sug,cropGain:false,needPan:false,state:'good'};prevBest=null;stab=0;
   }
   updateGuide();
 }
@@ -972,9 +986,9 @@ function guideInfo(){
     if(Math.abs(sug.pan.y)>.04)parts.push(`${sug.pan.y<0?'lên':'xuống'} ≈ ${Math.max(1,dy)}°`);
   }
   let text=parts.length?'Lia máy '+parts.join(' và '):'';
-  if(sug.cropGain){const f=fm.cur.w/sug.best.w;text+=(text?' · ':'')+(f>1.08?`Crop vào chủ thể (${f.toFixed(1)}×)`:'Dời khung theo chủ thể')}
-  if(!text)text='✓ Bố cục ổn, bấm chụp';
-  return {text:text+tiltHint,btn:S.crop?'Bỏ crop':sug.cropGain?'Áp dụng crop':null,good:sug.state==='good'};
+  if(sug.cropGain){const f=fm.cur.w/sug.best.w;text+=(text?' · ':'')+(S.autoCrop?'Đang căn khung tự động':(f>1.08?`Crop vào chủ thể (${f.toFixed(1)}×)`:'Dời khung theo chủ thể'))}
+  if(!text)text=S.crop?'✓ Đã cân khung · sẵn sàng chụp':'✓ Bố cục ổn, bấm chụp';
+  return {text:text+tiltHint,btn:S.crop?'Bỏ crop':(!S.autoCrop&&sug.cropGain?'Áp dụng crop':null),good:sug.state==='good'};
 }
 function updateGuide(){
   const g=$('guide');
@@ -1009,19 +1023,17 @@ function drawOverlay(t){
 }
 function aiTick(t){
   S.rot+=(S.rotT-S.rot)*.25;if(Math.abs(S.rotT-S.rot)<1e-4)S.rot=S.rotT;
-  if((S.ai||S.autoLevel)&&t-lastAI>220){lastAI=t;analyzeFrame()}
+  if(S.ai&&t-lastAI>360){lastAI=t;analyzeFrame()}
   if(S.ai){drawOverlay(t);ovOn=true}else if(ovOn){$('ov').getContext('2d').clearRect(0,0,$('ov').width,$('ov').height);ovOn=false}
 }
-for(const [id,key] of [['aiBtn','ai'],['autoLevel','autoLevel'],['autoCrop','autoCrop']]){
-  $(id).classList.toggle('on',S[key]);
-  $(id).onclick=()=>{
-    S[key]=!S[key];store.set(key,S[key]);$(id).classList.toggle('on',S[key]);
-    if(key==='ai'&&!S.ai){S.crop=null;sug=null;stab=0;prevBest=null}
-    if(key==='autoLevel'&&!S.autoLevel){S.rotT=0}
-    if(key!=='autoCrop'){tiltHist=[]}
-    updateGuide();
-  };
-}
+$('aiBtn').classList.toggle('on',S.ai);
+$('aiBtn').onclick=()=>{
+  S.ai=!S.ai;S.autoLevel=S.ai;S.autoCrop=S.ai;
+  for(const k of ['ai','autoLevel','autoCrop'])store.set(k,S.ai);
+  $('aiBtn').classList.toggle('on',S.ai);
+  if(!S.ai){S.crop=null;sug=null;stab=0;prevBest=null;S.rotT=0;}
+  tiltHist=[];updateGuide();
+};
 updateGuide();
 /* ---------- Hậu kỳ nâng nét (thuật toán cổ điển trên GPU, không phải mạng nơ-ron) ---------- */
 const HQ_LEVELS=[null,{n:.9,ls:.30,hr:.25,cl:.35,sh:.55,vb:.20,sc:.10},{n:1.3,ls:.50,hr:.40,cl:.60,sh:.95,vb:.35,sc:.18},{n:1.8,ls:.75,hr:.55,cl:.90,sh:1.4,vb:.50,sc:.26}];

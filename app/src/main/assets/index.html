@@ -64,19 +64,27 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 #nameDlg input[type=text]{width:100%;margin:8px 0 14px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);user-select:text}
 #nameDlg div{display:flex;gap:8px;justify-content:flex-end}
 .hint{font-size:11px;color:var(--dim);white-space:nowrap;padding:0 4px}
-#pad{position:absolute;right:10px;bottom:10px;width:140px;padding:8px;background:#000b;border-radius:14px;z-index:2;line-height:1.2}
-#padBox{position:relative;width:100%;aspect-ratio:1;border:1px solid #fff5;border-radius:8px;touch-action:none;background:linear-gradient(#ffffff14,#00000040)}
+#pad{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);width:min(310px,calc(100vw - 24px));padding:14px;background:rgba(18,18,20,.96);border:1px solid #ffffff24;border-radius:20px;box-shadow:0 12px 40px #000b;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:5;line-height:1.25}
+#padHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+#padHead strong{font-size:14px;letter-spacing:.01em}
+#padHead small{display:block;color:var(--dim);font-size:10px;margin-top:2px}
+#padActions{display:flex;gap:6px}
+#padActions button{font-size:10px;padding:6px 10px;margin:0}
+#padBox{position:relative;width:min(220px,72vw);margin:0 auto;aspect-ratio:1;border:1px solid #ffffff66;border-radius:12px;touch-action:none;background:radial-gradient(circle at center,#ffffff18,transparent 70%),linear-gradient(135deg,#6c8290aa,#25252bcc 48%,#b78d73aa)}
 #padBox::before,#padBox::after{content:"";position:absolute;background:#fff3}
 #padBox::before{left:50%;top:0;bottom:0;width:1px}
 #padBox::after{top:50%;left:0;right:0;height:1px}
-#padBox b{position:absolute;font:600 9px system-ui;color:#fffa;pointer-events:none}
+#padBox b{position:absolute;font:600 10px system-ui;color:#fff;pointer-events:none;text-shadow:0 1px 4px #000;z-index:1}
 #padBox .l{left:4px;top:50%;transform:translateY(-50%)}
 #padBox .r{right:4px;top:50%;transform:translateY(-50%)}
 #padBox .t{top:3px;left:50%;transform:translateX(-50%)}
 #padBox .u{bottom:3px;left:50%;transform:translateX(-50%)}
 #padDot{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--acc);border:2px solid #fff;box-shadow:0 1px 6px #000a;pointer-events:none}
-#pad label{display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center;margin-top:8px;font-size:10px;color:#fffc}
+#pad .axis-label{display:flex;justify-content:space-between;color:#c9c6bf;font-size:10px;margin:8px 2px 0}
+#pad label{display:grid;grid-template-columns:72px minmax(0,1fr) 34px;gap:8px;align-items:center;margin-top:12px;font-size:11px;color:#e8e4dc}
 #pad input{width:100%;accent-color:var(--acc)}
+#pad output{text-align:right;color:#e8c27c;font:11px ui-monospace,monospace}
+#stylesBtn.on{border-color:var(--acc);color:var(--acc)}
 #ov{position:absolute;left:0;top:0;pointer-events:none}
 #guide{position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:96%;display:flex;gap:8px;align-items:center;background:#000c;border-radius:999px;padding:5px 6px 5px 14px;font-size:12px;line-height:1.3;white-space:nowrap;z-index:3}
 #guide[hidden]{display:none}
@@ -98,6 +106,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
     <button id="torch" hidden>Đèn</button>
     <button id="stamp">Khung ảnh</button>
     <button id="adj">Chỉnh</button>
+    <button id="stylesBtn">Styles</button>
   </div>
   <div id="stage">
     <div id="frame">
@@ -107,8 +116,10 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
       <div id="guide" hidden><span id="gtxt"></span><button id="gapply" hidden></button></div>
     </div>
     <div id="pad" hidden>
+      <div id="padHead"><div><strong>Photographic Styles</strong><small id="padName">Điều chỉnh phong cách đang chọn</small></div><div id="padActions"><button id="padReset">Đặt lại</button><button id="padClose">Đóng</button></div></div>
       <div id="padBox"><b class="l">Mềm</b><b class="r">Đậm</b><b class="t">Rực</b><b class="u">Nhạt</b><i id="padDot"></i></div>
-      <label>Sắc ấm<input id="padW" type="range" min="-1" max="1" step=".05" value="0"></label>
+      <div class="axis-label"><span>← Tông mềm</span><span>Tông đậm →</span></div>
+      <label><span>Màu</span><input id="padW" type="range" min="-1" max="1" step=".05" value="0"><output id="padWVal">0</output></label>
     </div>
     <div id="msg"><p id="msgText"></p><button id="retry">Thử lại</button></div>
   </div>
@@ -364,13 +375,12 @@ const getPad=()=>S.pads[S.look]||{x:0,y:0,w:0};
 // Bảng Tông/Màu kiểu "Photographic Styles": ngang = tông, dọc = màu, thanh dưới = sắc ấm
 function curLook(){
   const L=LOOKS[S.look]||LOOKS[DEF];
-  if(!L.pad)return L;
   const p=getPad();
   return {...L,con:L.con*(1+.28*p.x),sat:L.sat*(1+.55*p.y),warm:L.warm+.05*p.w,fade:Math.max(0,L.fade+(p.x<0?-p.x*.07:0)),k:L.k*(1+.5*Math.max(0,p.y)),ev:-.15*p.x};
 }
 function setPad(p){S.pads[S.look]=p;store.set('pads',S.pads);drawPad()}
-function drawPad(){const p=getPad();$('padDot').style.left=(50+p.x*50)+'%';$('padDot').style.top=(50-p.y*50)+'%';$('padW').value=p.w}
-function updatePad(){const on=!S.lutId&&!!LOOKS[S.look]?.pad;$('pad').hidden=!on;if(on)drawPad()}
+function drawPad(){const p=getPad();$('padDot').style.left=(50+p.x*50)+'%';$('padDot').style.top=(50-p.y*50)+'%';$('padW').value=p.w;$('padWVal').textContent=(p.w>0?'+':'')+p.w.toFixed(2);$('padName').textContent=S.lutId?'LUT đang chọn':S.look}
+function updatePad(){const available=!S.lutId;$('stylesBtn').disabled=!available;$('stylesBtn').classList.toggle('on',!$('pad').hidden);if(!available)$('pad').hidden=true;else drawPad()}
 {
   const box=$('padBox');
   const mv=e=>{const r=box.getBoundingClientRect(),c=v=>Math.max(-1,Math.min(1,v));
@@ -379,6 +389,9 @@ function updatePad(){const on=!S.lutId&&!!LOOKS[S.look]?.pad;$('pad').hidden=!on
   box.onpointerup=box.onpointercancel=()=>{box.onpointermove=null};
   box.ondblclick=()=>setPad({x:0,y:0,w:getPad().w});
   $('padW').oninput=()=>setPad({...getPad(),w:+$('padW').value});
+  $('stylesBtn').onclick=()=>{if(S.lutId)return;$('pad').hidden=!$('pad').hidden;$('stylesBtn').classList.toggle('on',!$('pad').hidden);if(!$('pad').hidden)drawPad()};
+  $('padClose').onclick=()=>{$('pad').hidden=true;$('stylesBtn').classList.remove('on')};
+  $('padReset').onclick=()=>setPad({x:0,y:0,w:0});
 }
 
 /* ---------- WebGL: cùng một shader cho xem trước, ảnh và video ---------- */

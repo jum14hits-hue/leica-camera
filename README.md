@@ -12,9 +12,9 @@ Tab **Actions** → lượt **Build APK** mới nhất → mục **Artifacts** �
 Ảnh đã lưu trong `Pictures/KinhNgam` vẫn còn.
 
 ## Màu, LUT và preset
-- 170 màu chia theo nhóm: Phim, Đơn sắc, Điện ảnh… và các nhóm Hasselblad, Leica, Zeiss, Fujifilm, ARRI, Máy ảnh, Hãng phim, Flagship.
+- 270 màu (thêm 100 look mới) chia theo nhóm: Phim, Đơn sắc, Điện ảnh… và các nhóm Hasselblad, Leica, Zeiss, Fujifilm, ARRI, Máy ảnh, Hãng phim, Flagship.
 - **Các màu theo hãng chỉ là mô phỏng gần đúng bằng tham số, không phải profile chính thức và không liên kết với hãng nào.**
-- Nhóm **LUT**: nhập `.cube` 3D (tối đa 65 điểm) hoặc 1D, và ảnh LUT `.png`/`.jpg` (dải ngang/dọc, ô vuông, Hald CLUT), nhiều file một lúc. JPG có nén nên màu lệch nhẹ; ưu tiên PNG. LUT được lưu trong máy; chỉnh độ đậm bằng thanh "Cường độ LUT" trong mục Chỉnh.
+- 100 look bổ sung gồm các bộ Leica II, Hasselblad II, Zeiss II, Fujifilm II, ARRI II, Kodak II, Vivo Zeiss II, Oppo Hasselblad II, Xiaomi Leica II và Cinema II.\n- Nhóm **LUT**: nhập `.cube` 3D (tối đa 65 điểm) hoặc 1D, và ảnh LUT `.png`/`.jpg` (dải ngang/dọc, ô vuông, Hald CLUT), nhiều file một lúc. JPG có nén nên màu lệch nhẹ; ưu tiên PNG. LUT được lưu trong máy; chỉnh độ đậm bằng thanh "Cường độ LUT" trong mục Chỉnh.
 - Nhóm **Của tôi**: lưu màu hoặc LUT đang dùng cùng các thanh chỉnh thành preset.
 
 ## Style pad

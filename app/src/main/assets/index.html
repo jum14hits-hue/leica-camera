@@ -1012,10 +1012,11 @@ document.addEventListener('visibilitychange',()=>{
 });
 /* ---------- AI bố cục + cân khung ---------- */
 // Không dùng mạng nơ-ron: tìm vùng nổi bật (độ tương phản tâm–viền, màu lạ, cạnh, da người), chấm điểm các khung cắt theo quy tắc 1/3, tránh cắt cụt chủ thể.
-const AIW=88,LVW=160,NOFOCUS_CONC=.5;
+// AI chạy ở độ phân giải phân tích thấp hơn preview để giảm tải CPU trên điện thoại.
+const AIW=72,LVW=128,NOFOCUS_CONC=.5,AI_INTERVAL=520,OVERLAY_INTERVAL=66;
 const ac=document.createElement('canvas'),actx=ac.getContext('2d',{willReadFrequently:true});
 const lc=document.createElement('canvas'),lctx=lc.getContext('2d',{willReadFrequently:true});
-let sug=null,stab=0,prevBest=null,tiltHist=[],tiltNow=0,lastAI=0,lastGood=0,ovOn=false;
+let sug=null,stab=0,prevBest=null,tiltHist=[],tiltNow=0,lastAI=0,lastOverlay=0,lastGood=0,ovOn=false;
 function resetCrop(){S.crop=null;sug=null;stab=0;prevBest=null;updateGuide()}
 function computeSaliency(d,W,H){
   const n=W*H,Y=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n),sk=new Float32Array(n);
@@ -1039,11 +1040,18 @@ function computeSaliency(d,W,H){
   }
   const IS=integ(sal),sm=new Float32Array(n);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++)sm[y*W+x]=box(IS,x,y,2);
-  const floor=Float32Array.from(sm).sort()[Math.floor(n*.35)];
+  // Histogram thay cho sort toàn bộ mảng ở mỗi frame: giảm cấp phát và chi phí CPU.
+  let mx=0;for(let i=0;i<n;i++)if(sm[i]>mx)mx=sm[i];
+  if(mx<1e-9)return {sal:null};
+  const hist=new Uint32Array(256);for(let i=0;i<n;i++)hist[Math.min(255,(sm[i]/mx*255)|0)]++;
+  const percentile=(p)=>{let acc=0,target=Math.floor(n*p);for(let i=0;i<256;i++){acc+=hist[i];if(acc>=target)return mx*i/255}return mx};
+  const floor=percentile(.35);
   let tot=0;for(let i=0;i<n;i++){sm[i]=Math.pow(Math.max(0,sm[i]-floor),1.5);tot+=sm[i]}
   if(tot<1e-9)return {sal:null};
   let peak=0;for(let i=0;i<n;i++){sm[i]/=tot;if(sm[i]>peak)peak=sm[i]}
-  const top=Float32Array.from(sm).sort(),k=Math.ceil(n*.08);let conc=0;for(let i=0;i<k;i++)conc+=top[n-1-i];
+  const sortedHist=new Uint32Array(256);for(let i=0;i<n;i++)sortedHist[Math.min(255,(sm[i]*n*255)|0)]++;
+  let acc=0,cut=0;for(let i=255;i>=0;i--){acc+=sortedHist[i];if(acc>=Math.ceil(n*.08)){cut=i/255;break}}
+  let conc=0;for(let i=0;i<n;i++)if(sm[i]*n>=cut*255)conc+=sm[i];
   return {sal:sm,W,H,peakiness:peak*n,conc}; // conc = tỉ lệ độ nổi bật nằm trong 8% điểm ảnh nổi nhất
 }
 function planFraming(sal,W,H,M,cur){
@@ -1059,11 +1067,13 @@ function planFraming(sal,W,H,M,cur){
     let d=9,tp=PP[0];for(const q of PP){const dd=Math.hypot(u-q[0],v-q[1]);if(dd<d){d=dd;tp=q}}
     const t=Math.max(Math.exp(-((d/.16)**2)),.9*Math.exp(-((Math.hypot(u-.5,v-.5)/.12)**2)));
     const iw=w*.07,ih=h*.07,ring=Math.max(0,(mass-rsum(IS,x0+iw,y0+ih,x1-iw,y1-ih))/mass);
-    return {score:mass+.45*Math.min(3,mass/(sc*sc))/3+.9*t-1.1*ring-(sc<.5?(.5-sc)*.8:0),mass,u,v,tp,t};
+    const cropPenalty=.24*Math.pow(Math.max(0,1/sc-1),2);
+    return {score:mass+.45*Math.min(3,mass/(sc*sc))/3+.9*t-1.1*ring-cropPenalty,mass,u,v,tp,t,scale:sc};
   };
   const curE=evalRect(cur.x,cur.y,cur.w,cur.h);
   let best=null;
-  for(const sc of [1,.82,.68,.56,.46]){
+  // Crop tối đa khoảng 1.5×; tránh phóng quá tay làm giảm chi tiết ảnh.
+  for(const sc of [1,.9,.8,.72,.66]){
     const w=M.w*sc,h=M.h*sc,rx=1-w,ry=1-h,nx=rx<.01?1:9,ny=ry<.01?1:9;
     for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
       const x=nx===1?.5:w/2+rx*i/(nx-1),y=ny===1?.5:h/2+ry*j/(ny-1),e=evalRect(x,y,w,h);
@@ -1111,7 +1121,7 @@ function decide(res,fm,W,H){
   const best={...b,...prevBest},old=sug?.pan||{x:0,y:0};
   const pan={x:(plan.pan.x+old.x)/2,y:(plan.pan.y+old.y)/2};
   const needPan=Math.abs(pan.x)>.03||Math.abs(pan.y)>.04;
-  const cropGain=plan.gain>.3&&(Math.hypot(best.x-fm.cur.x,best.y-fm.cur.y)>.04||Math.abs(best.w-fm.cur.w)>.06);
+  const cropGain=plan.gain>.22&&(Math.hypot(best.x-fm.cur.x,best.y-fm.cur.y)>.035||Math.abs(best.w-fm.cur.w)>.045);
   return {state:stab<2?'warm':needPan?'pan':cropGain?'crop':'good',best,gain:plan.gain,pan,needPan,cropGain,subject:plan.subject,peak:res.peakiness};
 }
 function analyzeFrame(){
@@ -1133,8 +1143,13 @@ function analyzeFrame(){
     tiltNow=v.length>=3?v[v.length>>1]:0;
     S.rotT=S.ai&&Math.abs(tiltNow)>=.4&&Math.abs(tiltNow)<=12?-tiltNow*Math.PI/180:0;
   }
-  if(S.ai&&S.autoCrop&&sug?.cropGain&&!sug.needPan&&!S.crop&&stab>=4&&sug.best){
-    const m=frameModel(true);S.crop={x:sug.best.x,y:sug.best.y,s:sug.best.w/m.base.w};
+  if(S.ai&&S.autoCrop&&sug?.cropGain&&!sug.needPan&&stab>=4&&sug.best){
+    const m=frameModel(true),target={x:sug.best.x,y:sug.best.y,s:Math.min(1,sug.best.w/m.base.w)};
+    const old=S.crop||{x:.5,y:.5,s:1};
+    // Làm mượt thay đổi crop, không giật khung; cho phép tự nới khung khi bố cục thay đổi.
+    const blend=S.crop?.s? .28:.42;
+    const next={x:old.x+(target.x-old.x)*blend,y:old.y+(target.y-old.y)*blend,s:old.s+(target.s-old.s)*blend};
+    S.crop=next.s>.985&&Math.hypot(next.x-.5,next.y-.5)<.012?null:next;
     sug={...sug,cropGain:false,needPan:false,state:'good'};prevBest=null;stab=0;
   }
   updateGuide();
@@ -1152,7 +1167,8 @@ function guideInfo(){
     if(Math.abs(sug.pan.y)>.04)parts.push(`${sug.pan.y<0?'lên':'xuống'} ≈ ${Math.max(1,dy)}°`);
   }
   let text=parts.length?'Lia máy '+parts.join(' và '):'';
-  if(sug.cropGain){const f=fm.cur.w/sug.best.w;text+=(text?' · ':'')+(S.autoCrop?'Đang căn khung tự động':(f>1.08?`Crop vào chủ thể (${f.toFixed(1)}×)`:'Dời khung theo chủ thể'))}
+  if(sug.cropGain){const f=fm.cur.w/sug.best.w;text+=(text?' · ':'')+(S.autoCrop?`Đang căn khung · ${Math.max(1,f).toFixed(2)}×`:(f>1.04?`Crop đề xuất ${f.toFixed(2)}×`:'Dời khung theo chủ thể'))}
+  else if(S.crop)text+=(text?' · ':'')+`Khung đã tối ưu ${Math.max(1,1/S.crop.s).toFixed(2)}×`;
   if(!text)text=S.crop?'✓ Đã cân khung · sẵn sàng chụp':'✓ Bố cục ổn, bấm chụp';
   return {text:text+tiltHint,btn:S.crop?'Bỏ crop':(!S.autoCrop&&sug.cropGain?'Áp dụng crop':null),good:sug.state==='good'};
 }
@@ -1189,8 +1205,8 @@ function drawOverlay(t){
 }
 function aiTick(t){
   S.rot+=(S.rotT-S.rot)*.25;if(Math.abs(S.rotT-S.rot)<1e-4)S.rot=S.rotT;
-  if(S.ai&&t-lastAI>360){lastAI=t;analyzeFrame()}
-  if(S.ai){drawOverlay(t);ovOn=true}else if(ovOn){$('ov').getContext('2d').clearRect(0,0,$('ov').width,$('ov').height);ovOn=false}
+  if(S.ai&&t-lastAI>AI_INTERVAL){lastAI=t;analyzeFrame()}
+  if(S.ai&&t-lastOverlay>OVERLAY_INTERVAL){lastOverlay=t;drawOverlay(t);ovOn=true}else if(!S.ai&&ovOn){$('ov').getContext('2d').clearRect(0,0,$('ov').width,$('ov').height);ovOn=false}
 }
 $('aiBtn').classList.toggle('on',S.ai);
 $('aiBtn').onclick=()=>{

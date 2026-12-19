@@ -822,10 +822,12 @@ async function importPresetZip(file){
   const entries=await unzipEntries(file),dec=new TextDecoder();
   let manifestEntry=[...entries].find(([n])=>/^(manifest|presets?)\.json$/i.test(n.split('/').pop()));
   if(!manifestEntry)manifestEntry=[...entries].find(([n])=>/\.json$/i.test(n));
-  if(!manifestEntry)throw Error('ZIP không có manifest.json hoặc presets.json.');
-  let doc;try{doc=JSON.parse(dec.decode(manifestEntry[1]))}catch{throw Error('Tệp JSON trong ZIP không hợp lệ.')}
-  let incoming=Array.isArray(doc)?doc:(doc.presets||doc.items||doc.data?.presets);
-  if(!Array.isArray(incoming))throw Error('Không tìm thấy danh sách preset trong ZIP.');
+  let doc={},incoming=[];
+  if(manifestEntry){
+    try{doc=JSON.parse(dec.decode(manifestEntry[1]))}catch{throw Error('Tệp JSON trong ZIP không hợp lệ.')}
+    incoming=Array.isArray(doc)?doc:(doc.presets||doc.items||doc.data?.presets||[]);
+    if(!Array.isArray(incoming))incoming=[];
+  }
   const lutDefs=Array.isArray(doc.luts)?doc.luts:[];
   const importedLuts=[];
   for(const raw of lutDefs){
@@ -834,19 +836,30 @@ async function importPresetZip(file){
     if(!Number.isInteger(raw.size)||raw.size<2||raw.size>65||data.length!==raw.size**3*3)continue;
     importedLuts.push({...raw,id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),data});
   }
+  const lutIdMap=new Map(lutDefs.map((l,i)=>[l.id,importedLuts[i]?.id]).filter(x=>x[1]));
+  for(const [path,bytes] of entries){
+    if(!/\.(cube|png|jpe?g)$/i.test(path))continue;
+    try{
+      const filename=path.split('/').pop(),file=new File([bytes],filename,{type:/\.cube$/i.test(filename)?'text/plain':/\.png$/i.test(filename)?'image/png':'image/jpeg'});
+      let l;
+      if(/\.cube$/i.test(filename))l=parseCube(await file.text(),filename.replace(/\.cube$/i,''));
+      else {const {cube,N}=cubeFromImage(await decodeImage(file));l=buildLut(cube,N,0,1,filename.replace(/\.(png|jpe?g)$/i,''))}
+      if(!importedLuts.some(x=>x.name===l.name))importedLuts.push(l);
+    }catch(e){console.warn('Bỏ qua LUT trong ZIP:',path,e)}
+  }
   let ok=0,skip=0;
   const known=new Set(presets.map(p=>p.name.toLowerCase()));
   for(const raw of incoming){
     if(!raw||typeof raw!=='object'||typeof raw.name!=='string'||!raw.name.trim()){skip++;continue}
     const p={name:raw.name.trim().slice(0,30),look:LOOKS[raw.look]?raw.look:DEF,lutId:null,lutMix:Number.isFinite(+raw.lutMix)?Math.max(0,Math.min(1,+raw.lutMix)):1,adj:{ev:0,con:0,sat:0,temp:0,grain:0,vig:0,...(raw.adj||{})},pad:raw.pad&&typeof raw.pad==='object'?raw.pad:{x:0,y:0,w:0}};
     if(raw.lutId){
-      const index=lutDefs.findIndex(x=>x.id===raw.lutId);
-      if(index>=0&&importedLuts[index])p.lutId=importedLuts[index].id;
+      const mapped=lutIdMap.get(raw.lutId);
+      if(mapped)p.lutId=mapped;
     }
     if(known.has(p.name.toLowerCase())){skip++;continue}
     known.add(p.name.toLowerCase());presets.push(p);ok++;
   }
-  if(!ok&&!importedLuts.length)throw Error('Không tìm thấy preset hợp lệ trong gói ZIP.');
+  if(!ok&&!importedLuts.length)throw Error('Không tìm thấy preset JSON hoặc LUT .cube/.png/.jpg hợp lệ trong gói ZIP.');
   if(presets.length>200)presets=presets.slice(0,200);
   if(importedLuts.length){
     await dbReady;
